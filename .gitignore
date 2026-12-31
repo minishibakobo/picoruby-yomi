@@ -1,0 +1,9 @@
+/build/
+/yomi
+/player
+/rubymiotts/
+*.wav
+!/examples/*.wav
+/rom
+/yomi.txt
+/yomi-*.h

@@ -1,0 +1,5 @@
+class Yomi
+  def self.new: () -> instance
+  def read: (String text) -> String
+  def sentences: (String text) -> Array[String]
+end

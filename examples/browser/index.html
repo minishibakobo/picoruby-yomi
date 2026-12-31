@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>漢字の文を読みに</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.7 system-ui, sans-serif; }
+  body { max-width: 36rem; margin: 2rem auto; padding: 0 1rem; }
+  textarea { font: inherit; box-sizing: border-box; width: 100%; padding: .4rem .6rem; }
+  output { display: block; margin: 1rem 0; font-size: 1.25rem; overflow-wrap: anywhere; white-space: pre-line; }
+</style>
+<label for="text">文</label>
+<textarea id="text" rows="3">橋の上から見た夕焼けが、とてもきれいでした。</textarea>
+<output id="kana" for="text"></output>
+<script type="module">
+  import { Yomi } from "./yomi.js";
+  const text = document.getElementById("text"), kana = document.getElementById("kana");
+  try {
+    const yomi = await Yomi.load("yomi.wasm", "../../dic/yomi-l.dic");
+    const show = () => { kana.textContent = yomi.sentences(text.value).join("\n"); };
+    text.oninput = show;
+    show();
+  } catch (error) { kana.textContent = error.message; }
+</script>
+</html>

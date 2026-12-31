@@ -1,0 +1,23 @@
+Copyright 2026 Toshiaki "bash" KOSHIBA
+MIT License (LICENSE)
+
+次の部分は、ほかの方が作った物を元にしています。その部分は、元のライセンスに従います。
+
+----------------------------------------------------------------------
+1. 辞書 (dic/ の yomi-l.dic と yomi-s.dic、それを組み込んだプログラム)
+
+NAIST-JDIC と UniDic-CSJ (BSD 3 条項)、Mozc の辞書 (BSD 3 条項。元になった IPAdic と沖縄辞書を含む) から作りました。
+著作権表示とライセンスの全文は dic/NOTICE にあります。
+
+----------------------------------------------------------------------
+2. アクセントと数の読みの規則 (src/accent.h、src/number.h)
+
+Open JTalk 1.11 (修正 BSD) の njd_set_accent_phrase、njd_set_accent_type、njd_set_digit を元に、C で書き直し、規則を足しました。
+Copyright (c) 2008-2016 Nagoya Institute of Technology, Department of Computer Science
+全文は LICENSES/Open-JTalk.txt にあります。
+
+----------------------------------------------------------------------
+3. 見本の音 (examples/ の WAV)
+
+rubymiotts (Apache License 2.0) の声 mio-hyo で作りました。
+https://github.com/minishibakobo/rubymiotts
