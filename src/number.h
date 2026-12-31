@@ -180,6 +180,21 @@ static void y_counter(yomi_tok *w, yomi_tok *c, int last, int alone, const uint1
 }
 
 enum { Y_NUMBER = 48 };
+/* 訓読みらしいか。音読みは 1 拍か、ー ン イ ク ツ チ で終わる */
+static int y_native(const yomi_tok *w) {
+  int c = w->np ? w->pron[w->np - 1] : 0;
+  return w->mora > 1 && c != 0x5C && c != 0x53 && c != 4 && c != 0x0F && c != 0x24 && c != 0x21;
+}
+/* 辞書に無い「星々」の 々 を、前の字の繰り返しにする。訓読みなら後ろの頭を濁らせる (ホシ'ボシ) */
+static void y_repeat(yomi_tok *w) {
+  int i, m = w->np, native = y_native(w), voiced = 0, c = w->pron[0];
+  if (m * 2 > YOMI_PRON) return;
+  for (i = 0; i < m; i++) { int v = w->pron[i]; voiced |= (v >= 0x0C && v <= 0x22 && !(v & 1)) || v == 0x25 || v == 0x27 || v == 0x29 || (v >= 0x30 && v <= 0x3C && v % 3 == 0); }
+  memcpy(w->pron + m, w->pron, (size_t)m);
+  if (native && !voiced && ((c >= 0x0B && c <= 0x21 && (c & 1)) || c == 0x24 || c == 0x26 || c == 0x28 || (c >= 0x2F && c <= 0x3B && c % 3 == 2))) w->pron[m] = (uint8_t)(c == 0x21 ? 0x18 : c == 0x24 ? 0x1A : c + 1);
+  w->acc = !native ? 0 : w->mora < 3 ? w->mora : w->mora + 1; w->np = (uint8_t)(m * 2); w->mora = (uint8_t)(w->mora * 2); w->n++;
+}
+
 /* 数の語の並びを、読める語に作り直す。o は Y_NUMBER 個分の作業場 */
 static int y_numbers(yomi_tok *t, int n, int max, const uint16_t *x, yomi_tok *o) {
   int i, k = 0;
@@ -187,6 +202,15 @@ static int y_numbers(yomi_tok *t, int n, int max, const uint16_t *x, yomi_tok *o
     int j = i, s, e, a, m = 0, last = -1, val = 0, dig = 1, point = -1, len, lead, phone;
     if (t[i].s > 1 && x[t[i].s] == 0x964D && t[i].n > 1 && x[t[i].s + 1] == 0x308A && (x[t[i].s - 2] == 0x96E8 || x[t[i].s - 2] == 0x96EA)) { t[i].pron[0] = 0x35; t[i].acc = 1; t[i].f &= ~(uint32_t)F_ICHI; }   /* 雨が降り、雪が降り: オリ→フリ */
     if (t[i].s > 1 && x[t[i].s] == 0x7A7A && x[t[i].s - 2] == 0x8179 && t[i].pron[0] == 2) t[i].pron[0] = 0x19;   /* お腹が空く: アク→スク */
+    if (t[i].n == 1 && k) {
+      yomi_tok *b = &t[k - 1]; int c = x[t[i].s];
+      if (c == 0x3005 && !t[i].np && b->n == 1 && b->np && b->mora < 4 && x[b->s] >= 0x4E00 && x[b->s] < 0xA000) { y_repeat(b); continue; }
+      if (c == 0x7D19 && t[i].np == 1 && ((x[t[i].s - 1] > 0x3040 && x[t[i].s - 1] < 0x3097 && y_pos(b) == P_NOUN) || ((b->n == 1 || b->f & F_KAN) && y_native(b)))) y_say(&t[i], "ガミ", 2);   /* 飾り紙、青巻紙: 訓読みの後ろの紙は、シでなくガミ */
+    }
+    if (t[i].n == 1 && t[i].np == 1 && (t[i].pron[0] == 0x4F || t[i].pron[0] == 8)) {          /* はは、へへ: 続いていれば、助詞の ワ と エ ではない */
+      int c = x[t[i].s], next = i + 1 < n && t[i + 1].n == 1 && x[t[i + 1].s] == c, back = k && t[i].s && x[t[i].s - 1] == c && t[k - 1].n == 1;
+      if ((c == 0x306F || c == 0x3078) && (next || back)) { t[i].pron[0] = (uint8_t)(c - 0x3040); t[i].acc = 0; if (back) t[i].chain = 1; }
+    }
     if ((t[i].f & F_NUM) && t[i].n == 1 && x[t[i].s] == 0x4F55 && i + 1 < n && (t[i + 1].f & (F_CNT | F_ADVN))) {   /* 何 + 数え方 */
       t[i].chain = -1; t[i + 1].chain = 1;
       { yomi_tok w = t[i]; y_counter(&w, &t[i + 1], 20, 0, x); }

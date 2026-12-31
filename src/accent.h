@@ -8,7 +8,8 @@
 enum { P_SYM, P_NOUN, P_VERB, P_ADJ, P_ADV, P_CONJ, P_RENTAI, P_AUX, P_PART, P_PRE, P_INT, P_FILL, P_OTHER };
 #define B(n) (1u << (4 + (n)))
 enum { F_SUF = B(0), F_DEP = B(1), F_ADVN = B(2), F_NA = B(3), F_SA = B(4), F_SEI = B(5), F_MEI = B(6), F_NUM = B(7), F_CNT = B(8), F_REN = B(9), F_SETU = B(10),
-       F_ICHI = B(11), F_SURU = B(12), F_PRON = B(13), F_PROP = B(14), F_FIN = B(15), F_TATE = B(16) };
+       F_ICHI = B(11), F_SURU = B(12), F_PRON = B(13), F_PROP = B(14), F_FIN = B(15), F_TATE = B(16),
+       F_KAN = B(17) /* 辞書に無い漢字 */ };
 #undef B
 #define YOMI_PRON 48
 typedef struct {

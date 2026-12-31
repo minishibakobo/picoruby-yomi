@@ -7,7 +7,7 @@
 | chibi-tts の例文集 | [simulacra-inc/chibi-tts](https://github.com/simulacra-inc/chibi-tts) 3434ee5 | CC0 1.0 | 17,575 文で、語が出た回数を数えた |
 | ROHAN4600 | [mmorise/rohan4600](https://github.com/mmorise/rohan4600) 9808264 | CC0 1.0 | 始めの 4,000 文で、語が出た回数を数えた |
 
-`make/fix.tsv` と `make/extra.tsv` は、この repo で書いた表です。
+`make/fix.tsv` と `make/extra.tsv` は、この repo で書いた表です。語をそれだけで読ませて違う読みになる時は、`make/alone.rb` がその語を選ばれやすくします。
 
 正しさを測る時と、規則の間違いを探す時には、次の物も使いました。辞書には入っていません。
 

@@ -117,7 +117,7 @@ static void y_fill(y_state *w, const y_node *q, yomi_tok *t, const uint16_t *cd)
   if (q->blk == S_UNK) { y_unknown(t, w->t + q->start, n); return; }
   if (q->blk == S_KAN) {
     for (i = 0; i < n; i++) { const uint8_t *r; y_reading(d, cd[q->start + i] & 0x1FFF, &k); r = k.r[n == 1 && k.n > 1]; y_append(t, r + 1, r[0]); }
-    t->mora = (uint8_t)y_morae(t->pron, t->np); t->acc = t->mora <= 2;
+    t->mora = (uint8_t)y_morae(t->pron, t->np); t->acc = t->mora <= 2; t->f |= F_KAN;
     return;
   }
   { yd_coder c; yd_ent e; int m, g; memset(&c, 0, sizeof c); memset(&e, 0, sizeof e); y_start(&c, d, d->p[D_WORD] + y_u32(d->p[D_BOFF], q->blk));

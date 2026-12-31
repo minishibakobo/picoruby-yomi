@@ -116,8 +116,13 @@ file "#{B}/c128.tsv" => tables + ["#{B}/plain.txt", "#{B}/lab", "#{B}/cluster"] 
   out "#{B}/seq.txt", "#{B}/lab", "#{B}/full.lab", "-b", from: "#{B}/plain.txt"
   sh "#{B}/cluster", "#{B}/ids.tsv", "#{B}/matrix.bin", "#{B}/seq.txt", "128", t.name
 end
-file "#{B}/k128.lab" => tables + ["#{B}/c128.tsv"] do |t|
-  ruby "make/pack.rb", B, "#{B}/matrix.bin", t.name, "#{B}/c128.tsv"
+# 語をそれだけで読ませ、違う読みになる語は、選ばれるまで選ばれやすくする
+file "#{B}/alone.tsv" => tables + ["#{B}/c128.tsv", "#{B}/lab", "make/alone.rb"] do |t|
+  ruby "make/pack.rb", B, "#{B}/matrix.bin", "#{B}/k0.lab", "#{B}/c128.tsv"
+  ruby "make/alone.rb", B, t.name
+end
+file "#{B}/k128.lab" => tables + ["#{B}/alone.tsv"] do |t|
+  ruby "make/pack.rb", B, "#{B}/matrix.bin", t.name, "#{B}/c128.tsv", "#{B}/alone.tsv"
 end
 # 語の読みを、漢字 1 字ずつの読みに分ける
 file "#{B}/aligned.txt" => ["#{B}/k128.lab", "#{B}/align"] do |t|

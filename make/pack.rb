@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 # 語の表を、試し用のエンジン (make/c/lab.c) が読む形にまとめる。縮めない形。
-# 使い方: ruby pack.rb 作業フォルダ matrix.bin 出力 [id の組分け.tsv]
-b, mat, out, cmap = ARGV
+# 使い方: ruby pack.rb 作業フォルダ matrix.bin 出力 [id の組分け.tsv [alone.rb の出した表]]
+b, mat, out, cmap, alone = ARGV
+ALONE = alone ? File.readlines(alone, chomp: true).to_h { a = _1.split("\t"); [a[0, 2], a[2].to_i] } : {}
 LAMBDA = ENV.fetch("LAMBDA", "0.5").to_f
 ids = File.readlines("#{b}/ids.tsv", chomp: true).map { _1.split("\t") }.map { |i, f, n| [i.to_i, f.to_i, n] }
 m = File.binread(mat)
@@ -33,12 +34,14 @@ gid = forms.keys.each_with_index.to_h
 ents = []
 FIX = File.readlines("#{__dir__}/fix.tsv", chomp: true).reject { _1.start_with?("#") }.to_h { a = _1.split("\t"); [a[0, 2], a[2].to_i] }
 File.foreach("#{b}/words.tsv", chomp: true) do |l|
-  s, id, c, pr, a, r, f, pen = l.split("\t")
+  s, id, c, pr, a, r, f, pen, two = l.split("\t")
   id = id.to_i
-  next if id == 2 || s =~ /\A[0-9]\z/ || (s.size > 1 && s =~ /[0-9]/)
+  next if two && !ALONE.key?([s, pr])
+  # つなぎの言葉 (id 2) は、は と へ を ワ と エ に読み違える「えへへ」「あはは」の類だけ入れる
+  next if (id == 2 && !s.match?(/\A.*[はへ].*[はへっー]|[はへ]ー?\z/)) || (id == 2 && s.size == 1) || s =~ /\A[0-9]\z/ || (s.size > 1 && s =~ /[0-9]/)
   next if s.empty? || s.size > 30 || s.codepoints.max > 0xFFFF || pr.size > 40
   k = pr =~ /\A[ァ-ヴー]+\z/
-  ents << [s, 0, map[id], c.to_i + bias[id] + (FIX[[s, pr]] || 0) + (pen.to_i * LAMBDA).round, k ? pr : "", a.to_i, rid[r], f.to_i, k ? 0 : 1]
+  ents << [s, 0, map[id], c.to_i + bias[id] + (FIX[[s, pr]] || ALONE[[s, pr]] || 0) + (pen.to_i * LAMBDA).round, k ? pr : "", a.to_i, rid[r], f.to_i, k ? 0 : 1]
 end
 File.readlines("#{__dir__}/extra.tsv", chomp: true).reject { _1.start_with?("#") }.each do |l|
   s, id, c, pr, a, r = l.split("\t")
