@@ -1,6 +1,6 @@
 MRuby::Gem::Specification.new('picoruby-yomi') do |spec|
   spec.licenses = ['MIT', 'BSD-3-Clause']
-  spec.author   = 'Toshiaki "bash" KOSHIBA'
+  spec.author   = 'bash0C7'
   spec.summary  = 'Japanese text to kana with pitch accent'
 
   # dic/ の辞書を C の配列にしておく。どちらを使うかは src/yomi.c が YOMI_SMALL で選ぶ
