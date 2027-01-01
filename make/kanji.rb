@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 # 漢字 1 字ごとの、辞書に無い時の読み。使い方: ruby kanji.rb 作業フォルダ -> kanji.tsv: 字 熟語での読み 1 字だけの時の読み 重み
 b = ARGV[0]
+# 手で足した語は、必ず残すために見込みを大きくしてあるので、数えない (「時間前」で、霊前 や 前人 の 前 までマエになる)
+HAND = File.readlines("#{__dir__}/extra.tsv", chomp: true).to_h { [_1.split("\t")[0], true] }
 w = File.readlines("#{b}/score.tsv", chomp: true).to_h { a = _1.split("\t"); [a[0].to_i, Math.exp(a[1].to_f)] }
 al = File.readlines("#{b}/aligned.txt", chomp: true)
 i = -1
@@ -11,7 +13,7 @@ File.foreach("#{b}/entries.tsv", chomp: true) do |l|
   a = l.split("\t")
   next if a[5].empty?
   s, r = al[i += 1].split("\t", 2)
-  next if s == "々"
+  next if s == "々" || HAND[s]
   r = r.split("|", -1)
   q = w[a[0].to_i]
   s.each_char.with_index { |x, j| next unless kj[x]; k = kj[s[j + 1]] || (j.positive? && kj[s[j - 1]]) ? 0 : 1; c[k][x][r[j]] += q }

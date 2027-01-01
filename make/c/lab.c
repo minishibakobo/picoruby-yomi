@@ -1,5 +1,7 @@
 /* 試し用のエンジン。縮めない辞書で、語の数や組分けを変えて測る。
-   使い方: lab 辞書.lab [-f 頻度の上限] [-o 直しの札] [-k 残す語の番号の表] [-s] < 文 */
+   使い方: lab 辞書.lab [-f 頻度の上限] [-o 直しの札] [-k 残す語の番号の表] [-s] < 文
+         lab 辞書.lab -p 順番 数     残す語を選ぶ
+         lab 辞書.lab -q 粗さ -t 語 [-u 抜かない語]     抜いても答えの変わらない語を探す */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +17,7 @@ static uint32_t hash(const uint8_t *s, int n) { uint32_t h = 2166136261u; for (i
 typedef struct { int s, e, k, cost, total, prev; int ent, form; } node;
 static int show, seq, fbcost = 6000, fbmore = 1500;
 static uint8_t (*kj)[2][6];   /* 漢字の読み [熟語, 1 字][長さ, 仮名...] */
-static const char *prune; static int pmax, pskip = 12000;
+static const char *prune, *thin, *stay; static int pmax, pskip = 12000;
 static int sahen, noun, sym, numk, bos;
 static int decode(const char *s, uint16_t *t, int max) {
   int n = 0; const uint8_t *p = (const uint8_t *)s;
@@ -43,6 +45,7 @@ static void add(int s, int e, int k, int cost, int en, int fo) {
 }
 static const uint8_t none[6];
 static yomi_tok T[600];
+static int part[600], nparts;   /* 最後に読ませた文で選ばれた語の番号 */
 static int run(const uint16_t *t, int n, char *out) {
     int i;
     for (i = 0; i <= n; i++) nend[i] = 0;
@@ -73,6 +76,8 @@ static int run(const uint16_t *t, int n, char *out) {
     for (i = 0; i < nend[n]; i++) { node *q = &N[endat[n][i]]; int x = q->total + mat[q->k + (size_t)nk * bos]; if (x < best) best = x, bp = endat[n][i]; }
     static int path[600]; int m = 0;
     for (i = bp; i > 0; i = N[i].prev) path[m++] = i;
+    nparts = m;
+    for (i = 0; i < m; i++) part[i] = N[path[i]].ent;
     int k = 0;
     if (seq) { for (i = m - 1; i >= 0; i--) printf("%d ", seq == 2 ? N[path[i]].ent : N[path[i]].k); return 0; }
     for (i = m - 1; i >= 0; i--) {
@@ -87,6 +92,7 @@ static int run(const uint16_t *t, int n, char *out) {
       } else if (q->ent == -4) {
         for (int j = 0; j < w->n; j++) { uint8_t *r = kj[t[q->s + j]][w->n == 1]; memcpy(w->pron + w->np, r + 1, r[0]); w->np += r[0]; }
         w->mora = y_morae(w->pron, w->np); w->acc = w->mora <= 2;
+        if (w->n == 2) w->rule = y_pair;
       } else if (q->ent == -3) y_unknown(w, t + q->s, w->n);
       if (show) { fprintf(stdout, "  %d:%d k%d c%d a%d f%x\n", q->s, q->e, q->k, q->cost, w->acc, w->f); }
     }
@@ -94,8 +100,25 @@ static int run(const uint16_t *t, int n, char *out) {
     y_accent(T, k, t);
     return y_write(T, k, out, 8192, n && t[n - 1] == '?');
 }
+static int near(int x, int q) { return x >= 0 ? (2 * x + q) / (2 * q) : -((-2 * x + q) / (2 * q)); }   /* Ruby の round と同じ */
+/* 語 e を、いくつかの使い方の中で読ませる。答えを続けて out に書く */
+static int uses(const ent *e, int f, char *out) {
+  static const uint16_t pre[][4] = {{0x3053, 0x306E}, {0}, {0x30C6, 0x30B9, 0x30C8}, {0x305D, 0x3046, 0x3044, 0x3046}, {0x5E02, 0x6C11}, {0}}, post[][3] = {{0x3092}, {0}, {0x306E}, {0x3067, 0x3059}, {0x3092}, {0x5927, 0x4F1A, 0x3092}};   /* この+を、だけ、テスト+の、そういう+です、市民+を、だけ+大会を */
+  uint16_t t[64]; int at = 0, bare = 0;
+  for (int x = 0; x < 7; x++) {
+    int n = 0, j;
+    if (x == 6 && !(f & F_SA)) break;
+    if (x < 6) for (j = 0; j < 4 && pre[x][j]; j++) t[n++] = pre[x][j];
+    memcpy(t + n, e->s, 2 * e->n); n += e->n;
+    if (x < 6) for (j = 0; j < 3 && post[x][j]; j++) t[n++] = post[x][j];
+    else t[n++] = 0x3057, t[n++] = 0x3066;                       /* して */
+    run(t, n, out + at); at += (int)strlen(out + at);
+    for (j = 0; j < nparts; j++) bare |= part[j] == -4;
+  }
+  return bare;                                                     /* 漢字の読みの一覧に頼ったか。前後の語が変わるとくずれやすい */
+}
 int main(int c, char **v) {
-  int fmax = 65535, i;
+  int fmax = 65535, i, step = 0;
   for (i = 2; i < c; i++) {
     if (!strcmp(v[i], "-f")) fmax = atoi(v[++i]);
     if (!strcmp(v[i], "-o")) y_opt = (uint32_t)strtoul(v[++i], 0, 0);
@@ -107,6 +130,9 @@ int main(int c, char **v) {
       fclose(f);
     }
     if (!strcmp(v[i], "-p")) prune = v[++i], pmax = atoi(v[++i]);
+    if (!strcmp(v[i], "-t")) thin = v[++i];
+    if (!strcmp(v[i], "-u")) stay = v[++i];
+    if (!strcmp(v[i], "-q")) step = atoi(v[++i]);
     if (!strcmp(v[i], "-b")) seq = 1;
     if (!strcmp(v[i], "-e")) seq = 2;
     if (!strcmp(v[i], "-k")) { FILE *f = fopen(v[++i], "rb"); keep = calloc(1 << 20, 1); fread(keep, 1, 1 << 20, f); fclose(f); }
@@ -121,10 +147,18 @@ int main(int c, char **v) {
     for (uint32_t j = 0; j < m; j++) { memcpy(&forms[i][j], p, 20); p += 20; }
   }
   E = malloc(sizeof *E * ne); head = calloc(HN, 4); nextp = calloc(ne + 1, 4);
+  /* できあがる辞書と同じ粗さの重さにする */
+  if (step) {
+    int16_t *m = malloc((size_t)nk * nk * 2);
+    for (i = 0; i < (int)(nk * nk); i++) { int x = near(mat[i], 64); m[i] = (int16_t)((x > 127 ? 127 : x < -127 ? -127 : x) * 64); }
+    mat = m;
+    for (i = 0; i < (int)ng; i++) for (int j = 0; j < nform[i]; j++) { int x = near(forms[i][j].d, 64); forms[i][j].d = (int16_t)((x > 127 ? 127 : x < -128 ? -128 : x) * 64); }
+  }
   int kept = 0;
   for (i = 0; i < (int)ne; i++) {
     ent *e = &E[i]; e->n = p[0]; e->type = p[1]; memcpy(&e->k, p + 2, 2); memcpy(&e->cost, p + 4, 2); e->acc = p[6]; e->rule = p[7]; memcpy(&e->freq, p + 8, 2); e->np = p[10]; p += 11;
     e->s = p; p += e->n * 2; e->p = p; p += e->np;
+    if (step) { int x = near(e->cost + 2048, step); e->cost = (int16_t)((x < 0 ? 0 : x > 255 ? 255 : x) * step - 2048); }
     if (keep ? !keep[i] : e->freq > fmax) continue;
     kept++;
     uint32_t h = hash(e->s, e->n); nextp[i + 1] = head[h]; head[h] = i + 1;
@@ -164,6 +198,25 @@ int main(int c, char **v) {
       { uint32_t h = hash(e->s, e->n); nextp[id + 1] = head[h]; head[h] = id + 1; took++; printf("%d %d\n", id, oa); }
     }
     fprintf(stderr, "見た %d 残した %d うちアクセントだけの違い %d\n", seen, took, onlyacc);
+    return 0;
+  }
+  if (thin) {   /* 選んだ語 (見込みの低い順) を 1 つずつ抜いて読ませ、どの使い方でも答えの変わらない語を書き出す */
+    FILE *g = fopen(thin, "r"); int id, m = 0, *l = malloc(ne * sizeof *l);
+    memset(head, 0, HN * 4);
+    for (int y = 0; y < 2; y++) {                           /* stay は、抜かない語 */
+      if (y && !(g = stay ? fopen(stay, "r") : 0)) break;
+      while (fscanf(g, "%d", &id) == 1) { ent *e = &E[id]; uint32_t h = hash(e->s, e->n); nextp[id + 1] = head[h]; head[h] = id + 1; if (!y) l[m++] = id; }
+    }
+    for (i = 0; i < m; i++) {
+      ent *e = &E[l[i]]; int f = e->type ? 0 : flags[e->k]; uint32_t x, *q;
+      if (e->type || e->n < 2 || (f & 15) != P_NOUN || f & (F_NUM | F_CNT | F_SUF | F_DEP | F_PRON)) continue;
+      for (x = head[hash(e->s, e->n)]; x; x = nextp[x]) { ent *a = &E[x - 1]; int y = flags[a->k]; if (!a->type && a->n == e->n && !memcmp(a->s, e->s, 2 * e->n) && ((y & 15) != P_NOUN || y & (F_NUM | F_CNT | F_SUF | F_DEP | F_PRON))) break; }
+      if (x) continue;                                          /* ほかの種類でもある語は、文による */
+      uses(e, f, want);
+      for (q = &head[hash(e->s, e->n)]; *q != (uint32_t)l[i] + 1; q = &nextp[*q]) {}
+      *q = nextp[l[i] + 1];
+      if (!uses(e, f, out) && !strcmp(want, out)) printf("%d\n", l[i]); else nextp[l[i] + 1] = *q, *q = l[i] + 1;
+    }
     return 0;
   }
   while (fgets(line, sizeof line, stdin)) {

@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | NAIST-JDIC、UniDic-CSJ | [r9y9/open_jtalk](https://github.com/r9y9/open_jtalk) 462fc38 の `src/mecab-naist-jdic` | BSD 3-Clause | 語、読み、アクセント、語の並びやすさ |
 | UniDic 2.1.2 | [unidic-lite](https://pypi.org/project/unidic-lite/1.0.8/) 1.0.8 に入っている `sys.dic` | BSD 3-Clause (GPL、LGPL、BSD から選べる) | 語のアクセントと、つながった時に移る規則 |
-| Mozc の辞書 | [google/mozc](https://github.com/google/mozc) 83e3c2b の `src/data/dictionary_oss` | BSD 3-Clause など | 語の出やすさ、読みが 2 つある語のどちらが多いか |
+| Mozc の辞書 | [google/mozc](https://github.com/google/mozc) 83e3c2b の `src/data/dictionary_oss` | BSD 3-Clause など | 語の出やすさ、読みが 2 つある語のどちらが多いか、小さい辞書に残す語を確かめるための続いた言葉 |
 | chibi-tts の例文集 | [simulacra-inc/chibi-tts](https://github.com/simulacra-inc/chibi-tts) 3434ee5 | CC0 1.0 | 17,575 文で、語が出た回数を数えた |
 | ROHAN4600 | [mmorise/rohan4600](https://github.com/mmorise/rohan4600) 9808264 | CC0 1.0 | 始めの 4,000 文で、語が出た回数を数えた |
 

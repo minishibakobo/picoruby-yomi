@@ -128,6 +128,15 @@ static int y_hold(const yomi_tok *a, const yomi_tok *b, const uint16_t *x, int l
   return 0;
 }
 
+/* 名詞として使った動詞 (追い上げ + を、引き分け + の): 4 拍からは下がらず、短い語は元が下がる動詞なら終わりで下がる。
+   辞書に名詞としても有る語では、4 拍からの 96% が下がらない */
+static void y_named(yomi_tok *t, int top, int i, int size, const uint16_t *x) {
+  const yomi_tok *b = &t[i]; int j;
+  for (j = top; j < i; j++) if (y_pos(&t[j]) != P_VERB) return;
+  if (!(t[i - 1].f & F_REN) || y_te(b) || !(y_pos(b) == P_PART || y_pos(b) == P_AUX) || y_head(x, &t[i - 1], "くださ|下さ|いらっしゃ|らっしゃ|なさ|おっしゃ|ござ")) return;
+  if (size > 3 ? y_is(x, b, "を|が|の|は|も|に|で|と|から|まで|へ|です|でし|だ|だっ") : y_is(x, b, "を|が|の")) t[top].acc = size > 3 || !t[top].acc ? 0 : (uint8_t)size;
+}
+
 static void y_accent(yomi_tok *t, int n, const uint16_t *text) {
   int i, top = 0, size = 0, lock = 0;
   for (i = 0; i < n; i++) {
@@ -173,6 +182,7 @@ static void y_accent(yomi_tok *t, int n, const uint16_t *text) {
       }
       static const uint8_t cat[] = {5, 0, 1, 2, 5, 5, 5, 4, 3, 5, 5, 5, 5};
       const uint8_t *from = y_pos(b - 1) == P_PRE && b - 1 == h && h->rule[5] >> 4 >= 10 && h->rule[5] >> 4 < 14 ? h->rule : b->rule;           /* お、新 などの前に付く語は、その語の規則で */
+      y_named(t, top, i, size, text);
       int r = from ? from[cat[y_pos(b - 1)]] : 0, op = r >> 4, add = r & 15;
       if (add > 7) add -= 16;
       if (OPT(24) && y_pos(b) == P_PART && b->np == 1 && (b->pron[0] == 0x4F || b->pron[0] == 0x42) && !h->acc && y_pos(b - 1) == P_PART && b - 1 != h &&

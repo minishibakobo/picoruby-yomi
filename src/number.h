@@ -14,6 +14,9 @@ static int y_kana(uint8_t *o, const char *s) {
 }
 static void y_say(yomi_tok *w, const char *s, int acc) { w->np = (uint8_t)y_kana(w->pron, s); w->mora = (uint8_t)y_morae(w->pron, w->np); w->acc = (uint8_t)acc; }
 
+/* 辞書に無い語が、前の名詞に続く時の規則。片仮名は自分の下がり目 (個人デ'ータ)、漢字 2 字は始めの拍 (市民ビョ'ーイン) で下がる */
+static const uint8_t y_loan[6] = {0x50, 0x50, 0x50, 0x50, 0x50, 0x50}, y_pair[6] = {0x60, 0x60, 0x60, 0x60, 0x60, 0x60};
+
 /* 辞書に無い語。仮名はそのまま、英字は 1 字ずつ */
 static void y_unknown(yomi_tok *w, const uint16_t *t, int n) {
   static const char *abc[] = {"エー", "ビー", "シー", "ディー", "イー", "エフ", "ジー", "エイチ", "アイ", "ジェー", "ケー", "エル", "エム", "エヌ", "オー", "ピー", "キュー", "アール", "エス", "ティー", "ユー", "ブイ", "ダブリュー", "エックス", "ワイ", "ゼット"};
@@ -33,6 +36,7 @@ static void y_unknown(yomi_tok *w, const uint16_t *t, int n) {
     if (m > 3 && m < 32 && (heavy >> (m - 1) & 1) && !(heavy >> (m - 2) & 1) && !(heavy >> (a - 1) & 1)) a--;
     if (a > 1 && a < 32 && (heavy >> (a - 1) & 1)) a--;
     w->acc = (uint8_t)a;
+    w->rule = y_loan;                                  /* 前の名詞に続く時は、この語の下がり目を残す: 個人 + データ */
   }
 }
 

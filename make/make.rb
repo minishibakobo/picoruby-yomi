@@ -20,6 +20,8 @@ al = File.readlines("#{b}/aligned.txt", chomp: true)
 j = -1
 KJ = ->(o) { o >= 0x4E00 && o <= 0x9FFF }
 MORA = ->(s) { s.count("^ァィゥェォャュョヮ") }
+# settle.rb が決めた、重さの端数をどちらへ丸めるかの直し
+NUDGE = ENV["NUDGE"] ? File.readlines("#{b}/#{ENV["NUDGE"]}").to_h { _1.split.map(&:to_i) } : {}
 SOFT = ->(s) { s.tr("ヂヅ", "ジズ") }
 ents = []
 File.foreach("#{b}/entries.tsv", chomp: true) do |l|
@@ -27,7 +29,7 @@ File.foreach("#{b}/entries.tsv", chomp: true) do |l|
   seg = pr.empty? ? nil : al[j += 1].split("\t", 2)[1].split("|", -1)
   next unless kept[i.to_i]
   next if s.size > 15 || s.codepoints.any? { |o| o >= 0x3400 && o < 0x4E00 }
-  ents << [s, t.to_i, k.to_i, c.to_i, pr, a.to_i, r.to_i, seg, sc[i.to_i]]
+  ents << [s, t.to_i, k.to_i, c.to_i, pr, a.to_i, r.to_i, seg, NUDGE[i.to_i] || 0]
 end
 # 漢字の読みの一覧
 base = File.readlines("#{b}/kanji.tsv", chomp: true).map { _1.split("\t") }.to_h { |c, x, y, w| [c.to_i, [x, y, w.to_f]] }
@@ -52,7 +54,7 @@ CH = lambda do |o|
 end
 KN = ->(s) { s.codepoints.map { _1 - 0x30A0 } }
 esc = irr = 0
-rows = ents.filter_map do |s, t, k, c, pr, a, r, seg, _|
+rows = ents.filter_map do |s, t, k, c, pr, a, r, seg, nudge|
   cs = s.codepoints.map { CH[_1] }
   next if cs.any? { _2.nil? }
   m = MORA[pr]
@@ -61,7 +63,7 @@ rows = ents.filter_map do |s, t, k, c, pr, a, r, seg, _|
   acc = a.zero? ? 0 : (t == 1 || kata ? m - a + 1 : a)
   acc = 14 if t == 1 && a == m + 1
   acc = 0 if acc > 14 || acc.negative?
-  q = ((c + 2048) / STEP.to_f).round.clamp(0, 255)
+  q = ((c + 2048) / STEP.to_f).round.+(nudge).clamp(0, 255)
   seg = nil if seg && seg.size != s.size
   bad = seg.nil? && !pr.empty?
   rk = seg.nil? ? cs.map { [0] } : s.each_char.with_index.map do |x, i|
