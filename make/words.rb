@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 # NAIST-JDIC と UniDic-CSJ (Open JTalk 1.11 の辞書) を、活用しない語、活用する語の幹、活用の表に分ける。
 # 使い方: ruby words.rb 辞書のフォルダ mozcの辞書のフォルダ 出す先
-#   words.tsv: 表記 id コスト 発音 下がり目 結合の規則 目安の頻度(小さいほどよく出る) 別の読みに負ける度合い 二語を続けて書いた語なら j
-#   stems.tsv: 幹 組 コスト 発音 下がり目(基本形での位置。0 は無し) 規則 目安の頻度
+#   words0.tsv: 表記 id コスト 発音 下がり目 結合の規則 目安の頻度(小さいほどよく出る) 別の読みに負ける度合い 二語を続けて書いた語なら j
+#   stems0.tsv: 幹 組 コスト 発音 下がり目(基本形での位置。0 は無し) 規則 目安の頻度
 #   forms.tsv: 組 活用形 id 語尾 語尾の発音 コストの差 下がり目の有る語での位置 無い語での位置 (幹の拍数からの差。- は無し)
 src, mozc, out = ARGV
 Z2H = ->(s) { s.unicode_normalize(:nfkc) }
@@ -125,10 +125,10 @@ end
 before = best.size
 best.delete_if { |(s, id, pron), (_, _, _, read)| id < 1378 && odd[s, pron, read] }
 warn "変わった読みで除いた語 #{before - best.size}"
-File.open("#{out}/words.tsv", "w") { |o| best.sort.each { |(s, id, pron), (c, a, r, read)| o.puts [s, id, c, pron, a, r, fr[s, read, c], pen[s, read], joined[[s, id, pron]] ? "j" : ""].join("\t") } }
+File.open("#{out}/words0.tsv", "w") { |o| best.sort.each { |(s, id, pron), (c, a, r, read)| o.puts [s, id, c, pron, a, r, fr[s, read, c], pen[s, read], joined[[s, id, pron]] ? "j" : ""].join("\t") } }
 stem_end = forms.to_h { |g, h| [g, h["基本形"].empty? ? "" : top[h["基本形"]][1]] }
 END_OF = forms.to_h { |g, h| [g, h.filter_map { |cf, x| i, e, = top[x]; [e, cf] if %w[基本形 連用形 連用タ接続 連用テ接続 未然形].include?(cf) }] }
-File.open("#{out}/stems.tsv", "w") do |o|
+File.open("#{out}/stems0.tsv", "w") do |o|
   stems.sort.each do |(s, g, sp), (c, a, r, read)|
     base = s + (g =~ /サ変・−(..)/ ? hira[$1] : "")
     f = END_OF[g].map { |e, _| seen[s + e] || 99_999 }.min

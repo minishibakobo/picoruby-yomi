@@ -136,6 +136,7 @@ static void y_fill(y_state *w, const y_node *q, yomi_tok *t, const uint16_t *cd)
     }
     m = y_morae(t->pron, t->np); g = yd_group(&e, d->p[D_KG]);
     t->acc = e.acc && (g == 4 || e.k >= d->n[N_K]) ? (uint8_t)(m - e.acc + 1) : e.acc;
+    if (e.acc == 14 && e.k >= d->n[N_K]) t->acc = (uint8_t)(m + 1);   /* 対する: 幹の次の拍 */
     t->rule = d->p[D_RULE] + 6 * e.rule;
     if (e.k >= d->n[N_K]) {
       const uint8_t *z = d->p[D_GO] + 3 * (e.k - d->n[N_K]), *f = d->p[D_FORM] + (z[0] | z[1] << 8);
@@ -190,6 +191,7 @@ static void y_signs(uint16_t *t, int n) {
   int i, j;
   for (i = 0; i + 1 < n; i++) {
     int was = i ? y_kind(t[i - 1]) : 0;
+    if (t[i + 1] == 0x3064 && t[i] > '0' && t[i] <= '9' && was != 1 && was != 2 && (!i || t[i - 1] != '.')) { t[i] = y_num[t[i] - '0']; continue; }   /* 2つ は 二つ に */
     if (y_kind(t[i + 1]) != 1) continue;
     if (t[i] == '-' && was != 1 && was != 2 && (!i || t[i - 1] != '-')) t[i] = Y_MINUS;
     if (t[i] == '+') t[i] = Y_PLUS;

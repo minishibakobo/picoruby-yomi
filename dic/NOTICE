@@ -1,10 +1,11 @@
 yomi-l.dic と yomi-s.dic は、次の物から作りました。
 
 - NAIST-JDIC と UniDic-CSJ: 語、読み、アクセント、語のつながりやすさ
+- UniDic 2.1.2: 語のアクセントと、つながった時に移る規則
 - Mozc の辞書: 語の出やすさ
 
 ======================================================================
-NAIST-JDIC と UniDic-CSJ
+NAIST-JDIC、UniDic-CSJ、UniDic 2.1.2
 ======================================================================
 
 Copyright (c) 2009, Nara Institute of Science and Technology, Japan.
@@ -37,6 +38,7 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+Copyright (c) 2011-2013, The UniDic Consortium
 Copyright (c) 2011-2017, The UniDic Consortium
 All rights reserved.
 

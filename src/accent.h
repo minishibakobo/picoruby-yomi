@@ -22,10 +22,17 @@ typedef struct {
 } yomi_tok;
 
 static int y_small(int c) { return c == 0xA1 - 0xA0 || c == 3 || c == 5 || c == 7 || c == 9 || c == 0x43 || c == 0x45 || c == 0x47 || c == 0x4E; }
+/* 後ろの イ と合わせて 1 つの重い音になる字: ア段、ウ段、オ段 */
+static int y_open(int c) {
+  static const char k[] = "\x01\x02\x0B\x0C\x15\x16\x1F\x20\x2A\x2F\x30\x31\x3E\x44\x49\x4F\x05\x06\x0F\x10\x19\x1A\x24\x2C\x35\x36\x37\x40\x46\x4B\x09\x0A\x13\x14\x1D\x1E\x28\x29\x2E\x3B\x3C\x3D\x42\x48\x4D";
+  int i;
+  for (i = 0; k[i]; i++) if (k[i] == c) return 1;
+  return 0;
+}
 static int y_morae(const uint8_t *p, int n) { int m = 0; while (n--) m += !y_small(*p++); return m; }
 
 #ifndef YOPT
-#define YOPT 0xFFFFFEF7u
+#define YOPT 0xFFFFFFFFu
 #endif
 #ifdef YOMI_LAB
 static uint32_t y_opt = YOPT;  /* 直しを 1 つずつ切って測るため */
@@ -37,15 +44,28 @@ static uint32_t y_opt = YOPT;  /* 直しを 1 つずつ切って測るため */
 static int y_pos(const yomi_tok *t) { return t->f & 15; }
 static int y_te(const yomi_tok *t) { return (t->f & F_TATE) || (y_pos(t) == P_PART && (t->f & F_SETU) && t->np == 1 && (t->pron[0] == 0x26 || t->pron[0] == 0x27)); }
 
+/* 語 w の表記が、| で並べた s のどれかと同じか (whole が 0 なら、どれかで始まるか) */
+static int y_same(const uint16_t *t, const yomi_tok *w, const char *s, int whole) {
+  const uint8_t *p = (const uint8_t *)s;
+  for (;;) {
+    int i = 0;
+    while (*p > '|' && i < w->n && t[w->s + i] == ((p[0] & 15) << 12 | (p[1] & 63) << 6 | (p[2] & 63))) i++, p += 3;
+    if (*p <= '|' && (!whole || i == w->n)) return 1;
+    while (*p > '|') p++;
+    if (!*p++) return 0;
+  }
+}
+static int y_is(const uint16_t *t, const yomi_tok *w, const char *s) { return y_same(t, w, s, 1); }
+static int y_head(const uint16_t *t, const yomi_tok *w, const char *s) { return y_same(t, w, s, 0); }
+
 /* 前の語 a の後に b を続けるか */
-static int y_chain(const yomi_tok *t, int i, const uint16_t *text) {
+static int y_chain(const yomi_tok *t, int i, int n, int acc, const uint16_t *text) {
   const yomi_tok *b = &t[i], *a = b - 1;
   int p = y_pos(a), q = y_pos(b), c = 1;
-  (void)text;
   if (p == P_ADJ && q == P_NOUN) c = 0;
   if (p == P_NOUN && (a->f & F_NA) && q == P_NOUN) c = 0;
   if (p == P_VERB && (q == P_ADJ || q == P_NOUN)) c = 0;
-  if (p == P_ADV || q == P_ADV || p == P_CONJ || q == P_CONJ || p == P_RENTAI || q == P_RENTAI) c = 0;
+  if (p == P_ADV || q == P_ADV || p == P_CONJ || q == P_CONJ || p == P_INT || q == P_INT || p == P_RENTAI || q == P_RENTAI) c = 0;
   if ((p == P_NOUN && (a->f & F_ADVN)) || (q == P_NOUN && (b->f & F_ADVN))) c = 0;
   if (q == P_AUX || q == P_PART) c = 1;
   if ((p == P_AUX || p == P_PART) && q != P_AUX && q != P_PART) c = 0;
@@ -65,45 +85,114 @@ static int y_chain(const yomi_tok *t, int i, const uint16_t *text) {
   if (p == P_NOUN && (b->f & F_MEI)) c = 0;
   if (b->f & F_SUF) c = 1;
   if (OPT(13) && q == P_NOUN && (b->f & F_DEP) && b->mora == 1 && (p == P_VERB || p == P_ADJ || p == P_AUX)) c = 1;   /* 降る + の、ん */
+  if (OPT(14) && q == P_AUX && (y_head(text, b, "な|無")) && b->np > 1 && !y_head(text, b, "なら") &&
+      ((p == P_PART && !y_te(a)) || (p == P_AUX && y_is(text, a, "で")) || (p == P_ADJ && a->acc))) c = 0;             /* 進展も + ない、わけでは + ない、悪く + ない */
+  if (OPT(23) && q == P_PART && p != P_NOUN && i + 1 < n && y_pos(b + 1) == P_AUX && (y_is(text, b, "だけ|ばかり")) && !y_head(text, b + 1, "ま") && acc) c = 0;   /* 食べる + だけだ。いただけません は 1 つの語 */
+  if (OPT(23) && q == P_AUX && y_is(text, b, "でしょ") && acc) c = 0;
+  if (OPT(15) && p == P_ADJ && q == P_VERB && (acc || !(b->f & F_SURU))) c = 0;                                                  /* 早く + 走る */
+  if (OPT(16) && p == P_PRE) {      /* 全、本、約 などは離し、お、新、第 などは続ける (UniDic の P13 と P4) */
+    c = y_is(text, a, "第") || !((a->rule[5] >> 4) >= 14 || y_is(text, a, "当|某|元"));
+    if (a->mora == 1 || (y_is(text, a, "全") && b->mora <= 3)) c = 1;                                                  /* 全 + 世界 */
+  }
   return c;
 }
 
 /* 平らな句の後なら、続けて読む方がふつうの組 */
-static int y_glue(const yomi_tok *a, const yomi_tok *b) {
+static int y_glue(const yomi_tok *a, const yomi_tok *b, const uint16_t *x) {
   int p = y_pos(a), q = y_pos(b);
   if (OPT(0) && q == P_VERB && (b->f & F_DEP) && y_te(a)) return 1;                 /* て + いる、しまう */
   if (OPT(1) && q == P_VERB && (b->f & F_SURU) && p == P_NOUN) return 1;            /* 結婚 + する */
   if (OPT(2) && q == P_NOUN && (b->f & F_DEP) && (p == P_VERB || p == P_AUX)) return 1;  /* する + こと */
-  if (OPT(8) && q == P_VERB && b->acc && b->mora <= 2 && p == P_PART && !(a->f & F_SETU)) return 1;                  /* 必要が + ある、友達に + なる */
   if (OPT(9) && q == P_NOUN && b->acc && (b->f & F_DEP) && (p == P_PART || p == P_RENTAI)) return 1;        /* 結局の + ところ */
   if (OPT(10) && b->acc && (b->f & F_ADVN) && b->mora <= 3 && (p == P_VERB || p == P_AUX || (p == P_PART && a->pron[0] == 0x2E))) return 1;  /* 雨の + とき */
+  if (OPT(20) && q == P_VERB && p == P_PART) {
+    if (y_is(x, a, "と") && y_head(x, b, "い") && b->mora <= 2 && b->n > 1) return 1;                                   /* 首相と + いう */
+    if (y_is(x, a, "に") && ((y_head(x, b, "よ") && b->mora == 2) || y_head(x, b, "つい|向か|対") || y_is(x, b, "とっ"))) return 1;
+    if ((y_is(x, a, "で|が|の")) && y_head(x, b, "あ") && b->mora == 2 && b->acc == 1 && !y_head(x, b, "あり")) return 1;   /* 必要が + ある */
+  }
+  if (OPT(21) && q == P_ADJ && p == P_PART && (y_is(x, a, "が|の")) && (y_head(x, b, "ない|無い"))) return 1;
+  return 0;
+}
+
+/* 下がり目の有る句の後でも、前の下がり目のまま続ける組 */
+static int y_hold(const yomi_tok *a, const yomi_tok *b, const uint16_t *x, int left) {
+  if (OPT(17) && y_pos(b) == P_VERB && y_te(a) && (y_is(x, b, "い|いる|き|くる"))) {   /* 立って + いる。後ろに ない や けど が付けば、切る方がふつう */
+    const yomi_tok *c = b + 1;
+    if (left < 1) return 1;
+    if (left > 1 && y_is(x, b, "い") && y_is(x, c, "た") && y_is(x, c + 1, "だけ")) return 0;                                    /* 来て + いただけませんか */
+    if (y_pos(c) == P_AUX) return !y_head(x, c, "な");
+    return y_pos(c) == P_PART ? !b->acc && y_te(c) : !(y_pos(c) == P_NOUN && (c->f & F_DEP) && c->mora == 1);
+  }
+  if (OPT(18) && y_pos(b) == P_VERB && y_pos(a) == P_PART && y_is(x, a, "に") && y_head(x, b, "よ") && b->mora == 2 && !b->acc) return 1;   /* 話に + よって */
+  if (OPT(19) && y_head(x, b, "べき") && y_pos(a) == P_VERB) return 1;
   return 0;
 }
 
 static void y_accent(yomi_tok *t, int n, const uint16_t *text) {
-  int i, top = 0, size = 0;
+  int i, top = 0, size = 0, lock = 0;
+  for (i = 0; i < n; i++) {
+    yomi_tok *w = &t[i]; const yomi_tok *c = i + 1 < n ? w + 1 : 0; int q = c ? y_pos(c) : P_SYM;
+    if (y_pos(w) == P_VERB && y_is(text, w, "いい") && !(q == P_VERB || (q == P_AUX && !y_head(text, c, "で") && !y_head(text, c, "だ")) || (c && (y_is(text, c, "ながら|に"))) || (q == P_SYM && c))) w->f = P_ADJ, w->acc = 1;   /* いいですね: 言うではなく、良い */
+    if (y_pos(w) == P_ADJ && w->acc && w->n > 1 && text[w->s + w->n - 1] == 0x304F && !(c && y_te(c))) {   /* 激しく: ハゲ'シク、早く: ハ'ヤク */
+      if (w->acc == w->mora - 1 && w->acc > 1 && w->pron[w->np - 2] == 0x17) w->acc--;
+      if (y_is(text, w, "早く|速く|はやく|大きく|うまく")) w->acc = 1;
+    }
+    if (y_is(text, w, "一番|たくさん|沢山")) w->acc = q == P_PART || q == P_AUX ? w->pron[0] == 4 ? 2 : 3 : 0;   /* 一番高い、たくさん食べる: 平ら */
+  }
+  for (i = 1; i < n; i++) {
+    int p = y_pos(&t[i - 1]);
+    if (OPT(22) && t[i].chain < 0 && y_pos(&t[i]) == P_NOUN && (p == P_VERB || p == P_ADJ || p == P_AUX || y_is(text, &t[i - 1], "の"))) {
+      if (y_is(text, &t[i], "人") && t[i].mora == 2) t[i].acc = 2;                                                    /* 人は平ら、読む人は ヒト' */
+      if ((y_is(text, &t[i], "所|ところ")) && t[i].mora == 3) t[i].acc = 3;
+      if (y_is(text, &t[i], "上") && t[i].mora == 2) t[i].acc = 2;
+      if (y_is(text, &t[i], "日") && t[i].mora == 1) t[i].acc = 1;
+    }
+  }
   for (i = 0; i < n; i++) {
     yomi_tok *b = &t[i], *h;
     int was = b->chain;
     if (!i) b->chain = 0;
-    else if (was < 0) b->chain = y_chain(t, i, text);
+    else if (OPT(16) && !was && (b->f & F_NUM) && y_is(text, b - 1, "第")) b->chain = 1;
+    else if (was < 0) b->chain = y_chain(t, i, n, t[top].acc && t[top].acc < size, text);
     h = &t[top];
-    if (i && was < 0 && !b->chain && y_pos(b) != P_SYM && y_pos(b - 1) != P_SYM && y_glue(b - 1, b)) {
+    if (!b->chain) lock = 0;
+    if (lock && b->chain) {
+      if (y_pos(b) == P_AUX && b->np == 1 && b->pron[0] == 6) b->pron[0] = 0x5C;
+      size += b->mora; continue; }
+    if (i && was < 0 && !b->chain && y_pos(b) != P_SYM && y_pos(b - 1) != P_SYM && h->acc && h->acc < size && y_hold(b - 1, b, text, n - 1 - i)) { b->chain = 1; lock = 1; size += b->mora; continue; }
+    if (i && was < 0 && !b->chain && y_pos(b) != P_SYM && y_pos(b - 1) != P_SYM && y_glue(b - 1, b, text)) {
       if (OPT(11) && b->rule && b->rule[P_VERB - 1] >> 4 == 1 && y_pos(b - 1) == P_VERB) { b->chain = 1; goto rule; }   /* 消す + の: 規則の有るもの */
-      if (!h->acc) { h->acc = b->acc ? size + b->acc : 0; b->chain = 1; size += b->mora; continue; }
-      if (OPT(3) && b->mora <= 2 && !b->acc) { b->chain = 1; size += b->mora; continue; }
+      if (!h->acc || (OPT(27) && h->acc >= size)) { h->acc = b->acc ? size + b->acc : 0; b->chain = 1; size += b->mora; continue; }
     }
     if (!b->chain) { top = i; size = b->mora; continue; }
   rule: {
       if (y_pos(b) == P_AUX && b->np == 1 && (b->pron[0] == 6 || b->pron[0] == 0x5C)) {   /* 行こ + う: 伸ばす音にして、その前で下げる */
         b->pron[0] = 0x5C;
-        if (!h->acc || y_pos(b - 1) == P_VERB) h->acc = size;
+        if (!h->acc || y_pos(b - 1) == P_VERB || b - 1 == h) h->acc = size;
         size += b->mora; continue;
       }
       static const uint8_t cat[] = {5, 0, 1, 2, 5, 5, 5, 4, 3, 5, 5, 5, 5};
-      int r = b->rule ? b->rule[cat[y_pos(b - 1)]] : 0, op = r >> 4, add = r & 15;
+      const uint8_t *from = y_pos(b - 1) == P_PRE && b - 1 == h && h->rule[5] >> 4 >= 10 && h->rule[5] >> 4 < 14 ? h->rule : b->rule;           /* お、新 などの前に付く語は、その語の規則で */
+      int r = from ? from[cat[y_pos(b - 1)]] : 0, op = r >> 4, add = r & 15;
       if (add > 7) add -= 16;
-      if (OPT(4) && y_pos(b) == P_VERB && (b->f & F_SUF) && (b->f & F_ICHI)) {      /* れる、られる、せる: 1 つの動詞として */
+      if (OPT(24) && y_pos(b) == P_PART && b->np == 1 && (b->pron[0] == 0x4F || b->pron[0] == 0x42) && !h->acc && y_pos(b - 1) == P_PART && b - 1 != h &&
+          (y_is(text, b - 1, "に|で|と|へ|から") || y_te(b - 1))) h->acc = size;   /* 仕事に + は: シゴトニ'ワ、言って + も: イッテ'モ */
+      else if (OPT(25) && y_is(text, b, "の") && y_pos(b) == P_PART && b - 1 == h && y_pos(h) == P_NOUN && h->mora > 1 &&
+          (h->acc == h->mora || (h->mora == 3 && h->acc == 2 && (h->pron[h->np - 1] == 0x5C || h->pron[h->np - 1] == 0x53))) &&
+          !(h->f & (F_NUM | F_DEP)) && !y_is(text, h, "次") && !y_is(text, h, "一つ")) h->acc = 0;                     /* 橋 + の: ハシノ */
+      else if (OPT(28) && !h->acc && y_pos(b - 1) == P_VERB && y_pos(b) == P_PART && y_is(text, b, "が")) h->acc = size;   /* 結ぶ + が: ムスブ'ガ */
+      else if (OPT(28) && !h->acc && (y_is(text, b, "だっ|でし") || (y_is(text, b, "です") && y_pos(b - 1) != P_VERB))) h->acc = size + 1;                                        /* 学生 + だった、でした */
+      else if (OPT(3) && !h->acc && y_is(text, b, "でしょ")) h->acc = size + 2;                                      /* 行く + でしょう: イクデショ'ー */
+      else if (OPT(3) && !h->acc && y_is(text, b, "だ") && y_pos(b) == P_AUX && i + 1 < n && y_pos(b + 1) == P_PART) h->acc = size + 1;   /* 簡単 + だと: カンタンダ'ト */
+      else if (OPT(8) && !h->acc && y_is(text, b, "だけ")) h->acc = size + 2;                                          /* それ + だけで: ソレダケ'デ */
+      else if (OPT(29) && b->mora == 2 && b->acc == 2 && b - 1 == h && y_is(text, h, "お")) h->acc = 2;                /* お + 風呂: オフ'ロ */
+      else if (OPT(29) && !b->acc && y_pos(b - 1) == P_PRE && b - 1 == h && h->mora == 1 && (y_is(text, h, "お|ご|御"))) h->acc = 0;   /* お + 名前 */
+      else if (OPT(30) && y_pos(b) == P_PART && y_pos(b - 1) == P_VERB && (y_is(text, b, "に|を"))) {}   /* 飲む + には: ノ'ムニワ */
+      else if (OPT(26) && y_pos(b) == P_VERB && (b->f & F_DEP) && y_pos(b - 1) == P_VERB) {                          /* 書き + 始める: 1 つの動詞として */
+        h->acc = b->acc ? size + b->acc : size + b->mora - !((b->f & F_ICHI) && b->pron[b->np - 1] != 0x4B);
+      }
+      else if (OPT(4) && y_is(text, b, "れ") && i + 1 < n && y_is(text, b + 1, "ば")) {}                              /* 食べ + れば: タベ'レバ */
+      else if (OPT(4) && y_pos(b) == P_VERB && (b->f & F_SUF) && (b->f & F_ICHI)) {      /* れる、られる、せる: 1 つの動詞として */
         if (h->acc) h->acc = size + b->mora - (b->np && b->pron[b->np - 1] == 0x4B);
       } else if (OPT(5) && y_te(b) && (b - 1)->f & F_ICHI && (b - 1)->f & F_REN && h->acc == size && size > 1) h->acc--;  /* 食べ + た */
       else if (OPT(12) && y_pos(b) == P_AUX && !h->acc && b->np >= 2 && b->pron[0] == 0x2A && (b->pron[1] == 0x0B || b->pron[1] == 0x11 || b->pron[1] == 0x0F ||
@@ -125,6 +214,13 @@ static void y_accent(yomi_tok *t, int n, const uint16_t *text) {
     }
     size += b->mora;
   }
+  /* 何も、どこにも: 下がらない */
+  if (OPT(31)) for (i = 0; i + 1 < n; i++) {
+    int j = i + 1;
+    if (t[i].chain || !(y_is(text, &t[i], "何|なに|誰|だれ|どこ|どちら")) || y_pos(&t[i + 1]) != P_PART) continue;
+    if (j + 1 < n && t[j].np && t[j].mora == 1 && t[j + 1].chain && y_pos(&t[j + 1]) == P_PART) j++;
+    if (y_is(text, &t[j], "も|でも|とも")) t[i].acc = 0;
+  }
   /* 下がり目は、ン ッ ー には置けない。1 つ前へ */
   if (OPT(7)) for (i = 0; i < n; i = top) {
     int m = 0, j, k;
@@ -132,7 +228,9 @@ static void y_accent(yomi_tok *t, int n, const uint16_t *text) {
     while (top < n && t[top].chain) top++;
     if (t[i].acc > 1) for (j = i; j < top; j++) for (k = 0; k < t[j].np; k++) {
       int c = t[j].pron[k];
-      if (!y_small(c) && ++m == t[i].acc && (c == 0x53 || c == 0x23 || c == 0x5C)) { t[i].acc--; j = top; break; }
+      if (y_small(c) || ++m != t[i].acc) continue;
+      if (c == 0x53 || c == 0x23 || c == 0x5C || (c == 4 && k && k + 1 == t[j].np && j + 1 < top && t[j].n > 1 && y_pos(&t[j + 1]) == P_NOUN && text[t[j].s + t[j].n - 1] >= 0x4E00 && y_open(t[j].pron[k - 1]))) t[i].acc--;   /* 経済 + 学: ケーザ'イガク */
+      j = top; break;
     }
   }
 }

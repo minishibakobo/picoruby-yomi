@@ -17,7 +17,7 @@ CAT = %w[名詞 動詞 形容詞 助詞 助動詞].freeze
 def rule(r)
   t = Array.new(6, 0)
   return t if r == "*"
-  op = ->(x) { n, a = x.split("@"); [%w[F1 F2 F3 F4 F5 C1 C2 C3 C4 C5 P1 P2 P6 P14].index(n) || 0, (a || 0).to_i].then { |o, v| o << 4 | (v & 15) } }
+  op = ->(x) { n, a = x.split("@"); [%w[F1 F2 F3 F4 F5 C1 C2 C3 C4 C5 P1 P2 P6 P14 P13 P4].index(n) || 0, (a || 0).to_i].then { |o, v| o << 4 | (v & 15) } }
   if r.include?("%")
     r.scan(%r{(名詞|動詞|形容詞|助詞|特殊助動詞)%?([FCP]\d+(?:@-?\d+)?)}).reverse_each do |p, x|
       CAT.each_with_index { |c, i| t[i] = op[x] if c.include?(p) || (p == "動詞" && c == "助動詞") }

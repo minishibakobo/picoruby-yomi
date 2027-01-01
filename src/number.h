@@ -27,19 +27,20 @@ static void y_unknown(yomi_tok *w, const uint16_t *t, int n) {
   }
   w->mora = (uint8_t)y_morae(w->pron, w->np);
   if (!w->np) w->f = P_SYM;
-  if (OPT(6) && kata && n > 1) {                      /* 外来語: 後ろから 3 拍目 */
-    int m = w->mora, a = m > 2 ? m - 2 : 1, k = 0;
-    for (i = 0; i < w->np; i++) if (!y_small(w->pron[i]) && ++k == a) break;
-    if (a > 1 && (w->pron[i] == 0x5C || w->pron[i] == 0x53 || w->pron[i] == 0x23)) a--;
+  if (OPT(6) && kata && n > 1) {                      /* 外来語: 後ろから 3 拍目。そこが ー などか、終わりだけが重い語 (ドラゴン) は、1 つ前の音節 */
+    int m = w->mora, a = m > 2 ? m - 2 : 1, k; uint32_t heavy = 0;
+    for (i = k = 0; i < w->np; i++) { int c = w->pron[i]; if (y_small(c)) continue; if ((c == 0x5C || c == 0x53 || c == 0x23 || (c == 4 && i && y_open(w->pron[i - 1]))) && k < 32) heavy |= 1u << k; k++; }
+    if (m > 3 && m < 32 && (heavy >> (m - 1) & 1) && !(heavy >> (m - 2) & 1) && !(heavy >> (a - 1) & 1)) a--;
+    if (a > 1 && a < 32 && (heavy >> (a - 1) & 1)) a--;
     w->acc = (uint8_t)a;
   }
 }
 
+static const uint16_t y_num[] = {0x3007, 0x4E00, 0x4E8C, 0x4E09, 0x56DB, 0x4E94, 0x516D, 0x4E03, 0x516B, 0x4E5D};
 static int y_digit(int c) {
-  static const uint16_t k[] = {0x3007, 0x4E00, 0x4E8C, 0x4E09, 0x56DB, 0x4E94, 0x516D, 0x4E03, 0x516B, 0x4E5D};
   int i;
   if (c >= '0' && c <= '9') return c - '0';
-  for (i = 0; i < 10; i++) if (k[i] == c) return i;
+  for (i = 0; i < 10; i++) if (y_num[i] == c) return i;
   return -1;
 }
 static int y_unit(int c) { return c == 0x5341 ? 1 : c == 0x767E ? 2 : c == 0x5343 ? 3 : c == 0x4E07 ? 4 : c == 0x5104 ? 8 : c == 0x5146 ? 12 : c == 0x4EAC ? 16 : 0; }
@@ -108,19 +109,14 @@ static int y_value(yomi_tok *o, int *n, uint64_t v, int s0, int n0) {
 }
 
 /* 数の最後の要素 w と、数え方 c の音を合わせる */
-static int y_is(const uint16_t *t, const yomi_tok *w, const char *s) {
-  const uint8_t *p = (const uint8_t *)s; int i;
-  for (i = 0; i < w->n; i++, p += 3) if (!p[0] || t[w->s + i] != ((p[0] & 15) << 12 | (p[1] & 63) << 6 | (p[2] & 63))) return 0;
-  return !*p;
-}
 static int y_any(const uint16_t *t, const yomi_tok *w, const char *s) {      /* 1 字の数え方の一覧 */
   const uint8_t *p = (const uint8_t *)s;
   if (!w->n) return 0;
   for (; *p; p += 3) if (t[w->s] == ((p[0] & 15) << 12 | (p[1] & 63) << 6 | (p[2] & 63))) return 1;
   return 0;
 }
-/* alone は数の値。100 以上や小数なら 0 */
-static void y_counter(yomi_tok *w, yomi_tok *c, int last, int alone, const uint16_t *t) {
+/* alone は数の値。100 以上や小数なら 0。more は、c の後にも語が有るか */
+static void y_counter(yomi_tok *w, yomi_tok *c, int last, int alone, int more, const uint16_t *t) {
   int h = c->pron[0], kata = c->n && t[c->s] > 0x30A0 && t[c->s] < 0x30FF, latin = c->n && t[c->s] < 0x100, row, tight = 0;
   int d = last;
   kata |= latin;
@@ -135,14 +131,14 @@ static void y_counter(yomi_tok *w, yomi_tok *c, int last, int alone, const uint1
   }
   if (y_is(t, c, "月")) { if (d == 4) y_say(w, "シ", 0); if (d == 7) y_say(w, "シチ", 0); if (d == 9) y_say(w, "ク", 0); }
   /* 日づけ、人、つ */
-  if (alone && d && (y_is(t, c, "日") || y_is(t, c, "日間")) && alone <= 10) {
+  if (alone && d && (y_is(t, c, "日|日間")) && alone <= 10) {
     static const char *const day[] = {"", "イチニチ", "フツカ", "ミッカ", "ヨッカ", "イツカ", "ムイカ", "ナノカ", "ヨーカ", "ココノカ"};
     int k = c->n == 2, prevm = w->s > 0 && t[w->s - 1] == 0x6708;
     y_say(w, d == 11 ? "トーカ" : d == 1 && prevm && !k ? "ツイタチ" : day[d], d == 1 ? 4 : 0);
     if (k) { y_cat(w, "カン", w->mora); }
     c->np = c->mora = 0; c->n = 0; c->f = P_NOUN; return;
   }
-  if ((y_is(t, c, "日") || y_is(t, c, "日間")) && (alone == 20 || alone == 14 || alone == 24)) {
+  if ((y_is(t, c, "日|日間")) && (alone == 20 || alone == 14 || alone == 24)) {
     int k = c->n == 2;
     if (alone == 20) y_say(w, "ハツカ", 0); else y_say(w, "ヨッカ", 0);
     if (alone == 14) w->chain = 1;
@@ -160,6 +156,14 @@ static void y_counter(yomi_tok *w, yomi_tok *c, int last, int alone, const uint1
     static const char *const nat[] = {"クミ", "バン", "フクロ", "ツブ", "キレ", "クチ", "サラ", "タバ", "カブ", "トーリ", "ケタ", "コト"};
     uint8_t k[8]; unsigned i;
     for (i = 0; i < sizeof nat / sizeof *nat; i++) { int m = y_kana(k, nat[i]); if (m <= c->np && !memcmp(k, c->pron, (size_t)m)) { y_say(w, d == 1 ? "ヒト" : "フタ", 0); return; } }
+  }
+  {
+    static const uint8_t head[6] = {0x60, 0x60, 0x60, 0x60, 0x60, 0x60}, own[6] = {0x50, 0x50, 0x50, 0x50, 0x50, 0x50}, none[6] = {0};
+    if (y_is(t, c, "人") && d != 20) c->rule = head;                                                 /* 五人: ゴニ'ン */
+    if (y_is(t, c, "回") && d != 4 && d != 9 && d != 20) c->rule = head;                             /* 三回: サンカ'イ、四回: ヨ'ンカイ */
+    if (y_is(t, c, "番目")) c->rule = own, c->acc = c->mora;                              /* 三番目: サンバンメ' */
+    if (y_is(t, c, "日") && d == 1) c->rule = own, c->acc = c->mora;                      /* 三十一日: イチニチ' */
+    if (alone && ((alone <= 10 && y_is(t, c, "回")) || (alone <= 2 && y_is(t, c, "度"))) && (!more || (y_pos(c + 1) != P_PART && y_pos(c + 1) != P_AUX && !((c + 1)->f & F_SUF)) || y_is(t, c + 1, "も"))) c->rule = none, w->acc = 0;   /* 一度行く、一度も: 平ら */
   }
   if (y_is(t, c, "分") && t[c->s + 1] == 0x306E && y_digit(t[c->s + 2]) > 0) { y_say(c, "ブン", 1); return; }   /* 三分の一 */
   /* つまる音 */
@@ -211,9 +215,10 @@ static int y_numbers(yomi_tok *t, int n, int max, const uint16_t *x, yomi_tok *o
       int c = x[t[i].s], next = i + 1 < n && t[i + 1].n == 1 && x[t[i + 1].s] == c, back = k && t[i].s && x[t[i].s - 1] == c && t[k - 1].n == 1;
       if ((c == 0x306F || c == 0x3078) && (next || back)) { t[i].pron[0] = (uint8_t)(c - 0x3040); t[i].acc = 0; if (back) t[i].chain = 1; }
     }
+    if ((t[i].f & F_NUM) && y_is(x, &t[i], "数") && i + 1 < n && t[i + 1].mora <= 2 && (t[i + 1].f & F_CNT)) { t[i].acc = t[i + 1].acc = 0; t[i + 1].rule = 0; }   /* 数人、数年: 平ら */
     if ((t[i].f & F_NUM) && t[i].n == 1 && x[t[i].s] == 0x4F55 && i + 1 < n && (t[i + 1].f & (F_CNT | F_ADVN))) {   /* 何 + 数え方 */
       t[i].chain = -1; t[i + 1].chain = 1;
-      { yomi_tok w = t[i]; y_counter(&w, &t[i + 1], 20, 0, x); }
+      { yomi_tok w = t[i]; y_counter(&w, &t[i + 1], 20, 0, i + 2 < n, x); }
     }
     if (t[i].n == 1 && x[t[i].s] == 0x4F55 && i + 1 < n && t[i].np == 2 && t[i].pron[0] == 0x2A && t[i].pron[1] == 0x2B) {   /* 何の、何で、何と、何だ: ナニ→ナン */
       int c = t[i + 1].np ? t[i + 1].pron[0] : 0;
@@ -266,8 +271,8 @@ static int y_numbers(yomi_tok *t, int n, int max, const uint16_t *x, yomi_tok *o
     memmove(t + k + m, t + j, sizeof *t * (size_t)(n - j));
     memcpy(t + k, o, sizeof *t * (size_t)m);
     n = k + m + n - j; k += m; i = k - 1;
-    if (k < n && (t[k].f & (F_CNT | F_ADVN) || y_is(x, &t[k], "月") || y_is(x, &t[k], "日")) && y_pos(&t[k]) == P_NOUN) {
-      y_counter(&t[k - 1], &t[k], last, val, x);
+    if (k < n && (t[k].f & (F_CNT | F_ADVN) || y_is(x, &t[k], "月|日")) && y_pos(&t[k]) == P_NOUN) {
+      y_counter(&t[k - 1], &t[k], last, val, k + 1 < n, x);
       if (t[k].np || !t[k].n) t[k].chain = 1;
       if (y_is(x, &t[k], "月")) { static const uint8_t r5[6] = {0}; t[k].rule = r5; t[k - 1].acc = last == 3 || last == 5 || last == 9 ? 1 : (uint8_t)(t[k - 1].mora + 2); }
       if (t[k].f & F_NUM) t[k].f &= ~F_NUM;

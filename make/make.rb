@@ -57,7 +57,9 @@ rows = ents.filter_map do |s, t, k, c, pr, a, r, seg, _|
   next if cs.any? { _2.nil? }
   m = MORA[pr]
   kata = cs[0][0] == 2 && cs[-1][0] == 2
+  # 対する のように、幹の次の拍で下がる動詞は 14 と書く (0 は、下がらない語)
   acc = a.zero? ? 0 : (t == 1 || kata ? m - a + 1 : a)
+  acc = 14 if t == 1 && a == m + 1
   acc = 0 if acc > 14 || acc.negative?
   q = ((c + 2048) / STEP.to_f).round.clamp(0, 255)
   seg = nil if seg && seg.size != s.size

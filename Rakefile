@@ -21,6 +21,8 @@ REPOS = {
   "jsut-label" => %w[sarulab-speech/jsut-label 1978271ca6212e1ea742da8f149160f5679e8971],
   "ita-corpus" => %w[mmorise/ita-corpus 994844bcac6925c900fd4ab45beab11b0b9ea7bd]
 }.freeze
+# UniDic 2.1.2 が入っている配布物。中の辞書のファイルだけを読む (何も入れない)
+UNIDIC = ["https://files.pythonhosted.org/packages/55/2b/8cf7514cb57d028abcef625afa847d60ff1ffbf0049c36b78faa7c35046f/unidic-lite-1.0.8.tar.gz", "db9d4572d9fdd4d00a97949d4b0741ec480ee05a7e7e2e32f547500dae27b245"].freeze
 directory B
 
 def out(to, *cmd, from: File::NULL) = system(*cmd, in: from, out: to, err: File::NULL) || abort("失敗: #{cmd.join(" ")}")
@@ -103,12 +105,27 @@ file "#{B}/plain.txt" => ["#{B}/jsut.tsv", "#{SRC}/chibi-tts"] do |t|
   a = File.readlines("#{SRC}/chibi-tts/src/chibi_tts/corpus/texts.jsonl").map { JSON.parse(_1)["text"] }
   File.write(t.name, (a + File.readlines("#{B}/rohan.tsv", chomp: true).first(4000).map { _1.split("\t")[1] }).join("\n") + "\n")
 end
-file "#{B}/words.tsv" => ["#{SRC}/open_jtalk", "#{SRC}/mozc", "make/words.rb"] do
+file "#{SRC}/unidic-lite.tar.gz" => B do |t|
+  require "open-uri"
+  require "digest"
+  FileUtils.mkdir_p SRC
+  data = URI.parse(UNIDIC[0]).open(&:read)
+  Digest::SHA256.hexdigest(data) == UNIDIC[1] or abort "UniDic の中身が、決めた版と違う"
+  File.binwrite(t.name, data)
+end
+file "#{B}/unidic.tsv" => ["#{SRC}/unidic-lite.tar.gz", "make/unidic.rb"] do |t|
+  ruby "make/unidic.rb", t.prerequisites[0], t.name
+end
+file "#{B}/words0.tsv" => ["#{SRC}/open_jtalk", "#{SRC}/mozc", "make/words.rb"] do
   ruby "make/words.rb", JDIC, "#{SRC}/mozc/src/data/dictionary_oss", B
+end
+file "#{B}/words.tsv" => ["#{B}/words0.tsv", "#{B}/unidic.tsv", "make/accent.rb"] do
+  ruby "make/accent.rb", B, "#{JDIC}/_left-id.def"
 end
 file "#{B}/ids.tsv" => ["#{SRC}/open_jtalk", "make/ids.rb"] do |t|
   out t.name, RbConfig.ruby, "make/ids.rb", "#{JDIC}/_left-id.def"
 end
+multitask first: %W[#{B}/words0.tsv #{B}/unidic.tsv]   # 時間のかかる 2 つを同時に作る
 tables = %w[words.tsv ids.tsv matrix.bin].map { "#{B}/#{_1}" } + %w[make/pack.rb make/fix.tsv make/extra.tsv]
 # 品詞などの種類 1,377 個を、実際の文での並び方を見て 128 組にまとめる
 file "#{B}/c128.tsv" => tables + ["#{B}/plain.txt", "#{B}/lab", "#{B}/cluster"] do |t|
@@ -139,8 +156,9 @@ file "#{B}/kept.txt" => ["#{B}/aligned.txt", "#{B}/lab", "make/score.rb", "make/
   File.write("#{B}/all.txt", order.map { "#{_1} 0\n" }.join)
   out t.name, "#{B}/lab", "#{B}/k128.lab", "-j", "#{B}/kanji.tsv", "-c", "7000", "1000", "-p", "#{B}/order.txt", "250000"
 end
+multitask both: %w[dic:l dic:s]
 desc "辞書を作り直す"
-multitask dic: %w[dic:l dic:s]
+task dic: %w[first both]
 { "l" => [200_000, 0, { "KEPT" => "all.txt" }], "s" => [40_000, -1, { "KANJI" => "0.5" }] }.each do |size, (words, weight, env)|
   task "dic:#{size}" => ["#{B}/kept.txt", "#{B}/encode"] do
     sh({ "STEP" => "512", "ENCODE" => "#{B}/encode" }.merge(env), RbConfig.ruby, "make/make.rb", B, "128", words.to_s, DICS[size], weight.to_s)
