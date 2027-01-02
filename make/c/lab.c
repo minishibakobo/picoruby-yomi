@@ -16,7 +16,7 @@ enum { HN = 1 << 20 };
 static uint32_t hash(const uint8_t *s, int n) { uint32_t h = 2166136261u; for (int i = 0; i < n * 2; i++) h = (h ^ s[i]) * 16777619u; return (h ^ h >> 15) & (HN - 1); }
 typedef struct { int s, e, k, cost, total, prev; int ent, form; } node;
 static int show, seq, fbcost = 6000, fbmore = 1500;
-static uint8_t (*kj)[2][6];   /* 漢字の読み [熟語, 1 字][長さ, 仮名...] */
+static uint8_t kjmate[65536], (*kj)[3][6];   /* 漢字の読み [2 字の始め, 1 字, 2 字の終わり][長さ, 仮名...] */
 static const char *prune, *thin, *stay; static int pmax, pskip = 12000;
 static int sahen, noun, sym, numk, bos;
 static int decode(const char *s, uint16_t *t, int max) {
@@ -90,7 +90,7 @@ static int run(const uint16_t *t, int n, char *out) {
         if (e->type) { form *g = &forms[e->k][q->form]; memcpy(w->pron + w->np, g->p, g->np); w->np += g->np; }
         w->mora = y_morae(w->pron, w->np);
       } else if (q->ent == -4) {
-        for (int j = 0; j < w->n; j++) { uint8_t *r = kj[t[q->s + j]][w->n == 1]; memcpy(w->pron + w->np, r + 1, r[0]); w->np += r[0]; }
+        for (int j = 0; j < w->n; j++) { uint8_t r[6]; memcpy(r, kj[t[q->s + j]][w->n == 1 || (j ? kjmate[t[q->s]] & 1 : kjmate[t[q->s + 1]] & 2) ? 1 : j * 2], 6); if (j) y_join(w, r + 1); memcpy(w->pron + w->np, r + 1, r[0]); w->np += r[0]; }
         w->mora = y_morae(w->pron, w->np); w->acc = w->mora <= 2;
         if (w->n == 2) w->rule = y_pair;
       } else if (q->ent == -3) y_unknown(w, t + q->s, w->n);
@@ -125,8 +125,8 @@ int main(int c, char **v) {
     if (!strcmp(v[i], "-s")) show = 1;
     if (!strcmp(v[i], "-c")) fbcost = atoi(v[++i]), fbmore = atoi(v[++i]);
     if (!strcmp(v[i], "-j")) {
-      FILE *f = fopen(v[++i], "r"); char l[256], a[64], b[64]; int c; float w; kj = calloc(65536, sizeof *kj);
-      while (fgets(l, sizeof l, f)) if (sscanf(l, "%d %63s %63s %f", &c, a, b, &w) == 4) { uint8_t q[24]; int m = y_kana(q, a); if (m > 5) m = 5; kj[c][0][0] = m; memcpy(kj[c][0] + 1, q, m); m = y_kana(q, b); if (m > 5) m = 5; kj[c][1][0] = m; memcpy(kj[c][1] + 1, q, m); }
+      FILE *f = fopen(v[++i], "r"); char l[256], a[3][64]; int c, m2; float w; kj = calloc(65536, sizeof *kj);
+      while (fgets(l, sizeof l, f)) if (sscanf(l, "%d %*s %63s %f %63s %63s %d", &c, a[1], &w, a[0], a[2], &m2) == 6) for (int y = 0; y < 3; y++) { uint8_t q[24]; int m = y_kana(q, a[y]); kjmate[c] = (uint8_t)m2; if (m > 5) m = 5; kj[c][y][0] = m; memcpy(kj[c][y] + 1, q, m); }
       fclose(f);
     }
     if (!strcmp(v[i], "-p")) prune = v[++i], pmax = atoi(v[++i]);

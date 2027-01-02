@@ -58,6 +58,13 @@ static int y_same(const uint16_t *t, const yomi_tok *w, const char *s, int whole
 static int y_is(const uint16_t *t, const yomi_tok *w, const char *s) { return y_same(t, w, s, 1); }
 static int y_head(const uint16_t *t, const yomi_tok *w, const char *s) { return y_same(t, w, s, 0); }
 
+/* 同、他、両 などの後の漢字 1 字: 1 つの語にして、始めで下げる (ド'ーホー、タ'イン、リョ'ーケン) */
+static int y_same_kind(const yomi_tok *a, const yomi_tok *b, const uint16_t *x) {
+  return b->n == 1 && y_pos(b) == P_NOUN && !(b->f & (F_NUM | F_CNT)) && x[b->s] >= 0x4E00 && y_is(x, a, "同|他|両|各|諸|当|某");
+}
+/* 送り仮名の付いた 2 語で 1 つの名詞で、後の語がこれなら下がらない (乗り + 込み、割り + 切り)。辞書では、どの語も 9 割以上が下がらない */
+#define KOMI "込み|合い|出し|付け|替え|合わせ|切り|立て|掛け|上げ|直し|止め|書き|分け|上がり|入れ|売り|合せ|抜き|戻し|換え|死に|越し|読み|逃げ|付き|落ち|下げ"
+
 /* 前の語 a の後に b を続けるか */
 static int y_chain(const yomi_tok *t, int i, int n, int acc, const uint16_t *text) {
   const yomi_tok *b = &t[i], *a = b - 1;
@@ -94,6 +101,7 @@ static int y_chain(const yomi_tok *t, int i, int n, int acc, const uint16_t *tex
     c = y_is(text, a, "第") || !((a->rule[5] >> 4) >= 14 || y_is(text, a, "当|某|元"));
     if (a->mora == 1 || (y_is(text, a, "全") && b->mora <= 3)) c = 1;                                                  /* 全 + 世界 */
   }
+  if (q == P_NOUN && y_same_kind(a, b, text)) c = 1;
   return c;
 }
 
@@ -127,6 +135,8 @@ static int y_hold(const yomi_tok *a, const yomi_tok *b, const uint16_t *x, int l
   if (OPT(19) && y_head(x, b, "べき") && y_pos(a) == P_VERB) return 1;
   return 0;
 }
+
+static int y_kana_end(const yomi_tok *w, const uint16_t *x) { return w->n > 1 && w->n < 4 && x[w->s] >= 0x4E00 && x[w->s + w->n - 1] >= 0x3041 && x[w->s + w->n - 1] <= 0x3096; }
 
 /* 名詞として使った動詞 (追い上げ + を、引き分け + の): 4 拍からは下がらず、短い語は元が下がる動詞なら終わりで下がる。
    辞書に名詞としても有る語では、4 拍からの 96% が下がらない */
@@ -185,7 +195,9 @@ static void y_accent(yomi_tok *t, int n, const uint16_t *text) {
       y_named(t, top, i, size, text);
       int r = from ? from[cat[y_pos(b - 1)]] : 0, op = r >> 4, add = r & 15;
       if (add > 7) add -= 16;
-      if (OPT(24) && y_pos(b) == P_PART && b->np == 1 && (b->pron[0] == 0x4F || b->pron[0] == 0x42) && !h->acc && y_pos(b - 1) == P_PART && b - 1 != h &&
+      if (b - 1 == h && y_same_kind(h, b, text)) h->acc = 1;
+      else if (b - 1 == h && y_pos(h) == P_NOUN && y_pos(b) == P_NOUN && y_kana_end(h, text) && y_kana_end(b, text) && y_is(text, b, KOMI)) h->acc = 0;
+      else if (OPT(24) && y_pos(b) == P_PART && b->np == 1 && (b->pron[0] == 0x4F || b->pron[0] == 0x42) && !h->acc && y_pos(b - 1) == P_PART && b - 1 != h &&
           (y_is(text, b - 1, "に|で|と|へ|から") || y_te(b - 1))) h->acc = size;   /* 仕事に + は: シゴトニ'ワ、言って + も: イッテ'モ */
       else if (OPT(25) && y_is(text, b, "の") && y_pos(b) == P_PART && b - 1 == h && y_pos(h) == P_NOUN && h->mora > 1 &&
           (h->acc == h->mora || (h->mora == 3 && h->acc == 2 && (h->pron[h->np - 1] == 0x5C || h->pron[h->np - 1] == 0x53))) &&

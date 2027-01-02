@@ -33,7 +33,7 @@ int main(int c, char **v) {
   FILE *f = fopen(v[1], "r"); int i, j, m; blk = atoi(v[3]); (void)c;
   m = num(f); for (i = 0; i < m; i++) kg[i] = (uint8_t)num(f);
   nk = num(f); K = calloc((size_t)nk, sizeof *K);
-  for (i = 0; i < nk; i++) { K[i].n = (uint8_t)num(f); for (j = 0; j < K[i].n; j++) { K[i].r[j][0] = (uint8_t)num(f); for (m = 1; m <= K[i].r[j][0]; m++) K[i].r[j][m] = (uint8_t)num(f); } }
+  for (i = 0; i < nk; i++) { K[i].n = (uint8_t)num(f); for (j = 0; j < K[i].n; j++) { K[i].r[j][0] = (uint8_t)num(f); for (m = 1; m <= K[i].r[j][0]; m++) K[i].r[j][m] = (uint8_t)num(f); } K[i].at[0] = (uint8_t)num(f); K[i].at[1] = (uint8_t)num(f); m = num(f); K[i].mate[0] = m & 1; K[i].mate[1] = (uint8_t)(m >> 1); }
   ne = num(f); E = calloc((size_t)ne, sizeof *E);
   for (i = 0; i < ne; i++) {
     yd_ent *e = &E[i]; e->n = (uint8_t)num(f); for (j = 0; j < e->n; j++) { e->type[j] = (uint8_t)num(f); e->c[j] = (uint16_t)num(f); }
@@ -45,7 +45,7 @@ int main(int c, char **v) {
   fclose(f);
   boff = malloc(4 * (size_t)(ne + 1)); bkey = malloc(2 * (size_t)(ne + 1)); bcnt = malloc(2 * (size_t)(ne + 1)); koff = malloc(2 * (size_t)(nk / 16 + 1));
   yd_coder q; memset(&q, 0, sizeof q); q.mode = 1; q.cnt = cnt; q.kcnt = kcnt; words(&q); kanji(&q);
-  for (i = 0; i < C_N; i++) { double p = (cnt[i][0] + 0.4) / (cnt[i][0] + cnt[i][1] + 0.8) * 256; prob[i] = (uint8_t)(p < 1 ? 1 : p > 255 ? 255 : p + 0.5); }
+  for (i = 0; i < C_N; i++) { double a = cnt[i][0], z = cnt[i][1], best = -1e30; int b = 0; for (j = 0; j < 16; j++) { double s = a * __builtin_log(yd_p4[j]) + z * __builtin_log(256 - yd_p4[j]); if (s > best) best = s, b = j; } prob[i >> 1] |= (uint8_t)(b << (i & 1) * 4); }
   for (i = 0; i < 8192; i++) { double p = (kcnt[i][0] + 0.4) / (kcnt[i][0] + kcnt[i][1] + 0.8) * 256; int b = 0; double a = kcnt[i][0], z = kcnt[i][1], best = -1e30; (void)p;
     for (j = 0; j < 16; j++) { double s = a * __builtin_log(yd_p4[j]) + z * __builtin_log(256 - yd_p4[j]); if (s > best) best = s, b = j; } kprob[i >> 1] |= (uint8_t)(b << (i & 1) * 4); }
   q.mode = 2; q.prob = prob; q.kprob = kprob; q.o = malloc(64 * (size_t)ne + 100000); q.n = 0;
@@ -61,10 +61,10 @@ int main(int c, char **v) {
     if (bad) { fprintf(stderr, "読み直しが合わない %d\n", bad); return 1; } }
   f = fopen(v[2], "wb");
   uint32_t h[6] = {(uint32_t)nk, (uint32_t)ne, nb, zk, zw, C_N}; fwrite(h, 4, 6, f);
-  fwrite(prob, 1, C_N, f); i = 1 << KANJI_BITS; fwrite(kprob, 1, (size_t)(i / 2), f);
+  fwrite(prob, 1, (C_N + 1) / 2, f); i = 1 << KANJI_BITS; fwrite(kprob, 1, (size_t)(i / 2), f);
   fwrite(koff, 2, (size_t)(nk + 15) / 16, f); fwrite(bkey, 2, nb, f); fwrite(bcnt, 2, nb, f); fwrite(boff, 4, nb, f); fwrite(q.o, 1, q.n, f); fclose(f);
-  fprintf(stderr, "語 %d: %u B (1 語 %.2f B), 漢字の読み %d 字 %u B, 確からしさの表 %d + %d B, 塊 %u (索引 %u B)\n", ne, zw, zw / (double)ne, nk, zk, C_N, i / 2, nb, nb * 8);
+  fprintf(stderr, "語 %d: %u B (1 語 %.2f B), 漢字の読み %d 字 %u B, 確からしさの表 %d + %d B, 塊 %u (索引 %u B)\n", ne, zw, zw / (double)ne, nk, zk, (C_N + 1) / 2, i / 2, nb, nb * 8);
   if (getenv("STAT")) { static const struct { const char *n; int a, b; } s[] = {{"same", C_SAME, C_UP}, {"up", C_UP, C_TYPE}, {"type", C_TYPE, C_HIRA}, {"hira", C_HIRA, C_KATA}, {"kata", C_KATA, C_OTHER}, {"other", C_OTHER, C_SORT}, {"sort", C_SORT, C_K}, {"k", C_K, C_COST}, {"cost", C_COST, C_IRR}, {"irr", C_IRR, C_LONG}, {"long", C_LONG, C_SAMER}, {"rank", C_SAMER, C_ACC}, {"acc", C_ACC, C_RULE}, {"rule", C_RULE, C_KANA}, {"kana", C_KANA, C_RN}, {"yomi", C_RN, C_N}};
-    double t; for (unsigned x = 0; x < sizeof s / sizeof *s; x++) { t = 0; for (i = s[x].a; i < s[x].b; i++) t -= cnt[i][0] * __builtin_log2(prob[i] / 256.0) + cnt[i][1] * __builtin_log2(1 - prob[i] / 256.0); fprintf(stderr, "%s %.0f  ", s[x].n, t / 8); }
+    double t; for (unsigned x = 0; x < sizeof s / sizeof *s; x++) { t = 0; for (i = s[x].a; i < s[x].b; i++) t -= cnt[i][0] * __builtin_log2(yd_p4[prob[i >> 1] >> (i & 1) * 4 & 15] / 256.0) + cnt[i][1] * __builtin_log2(1 - yd_p4[prob[i >> 1] >> (i & 1) * 4 & 15] / 256.0); fprintf(stderr, "%s %.0f  ", s[x].n, t / 8); }
     t = 0; for (i = 0; i < 8192; i++) { double p = yd_p4[kprob[i >> 1] >> (i & 1) * 4 & 15] / 256.0; t -= kcnt[i][0] * __builtin_log2(p) + kcnt[i][1] * __builtin_log2(1 - p); } fprintf(stderr, "kanji %.0f\n", t / 8); }
 }

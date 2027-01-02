@@ -17,6 +17,13 @@ static void y_say(yomi_tok *w, const char *s, int acc) { w->np = (uint8_t)y_kana
 /* 辞書に無い語が、前の名詞に続く時の規則。片仮名は自分の下がり目 (個人デ'ータ)、漢字 2 字は始めの拍 (市民ビョ'ーイン) で下がる */
 static const uint8_t y_loan[6] = {0x50, 0x50, 0x50, 0x50, 0x50, 0x50}, y_pair[6] = {0x60, 0x60, 0x60, 0x60, 0x60, 0x60};
 
+/* 続けて読む漢字 2 字の、つなぎ目の音: 学 + 校 はガッコー、発 + 表 はハッピョー。w は始めの字まで、r は次の字の読み */
+static void y_join(yomi_tok *w, uint8_t *r) {
+  int a = w->np > 1 ? w->pron[w->np - 1] : 0, c = r[0];
+  int ka = (c & 1) && c >= 0x0B && c <= 0x13, ta = ((c & 1) && c >= 0x15 && c <= 0x21) || c == 0x24 || c == 0x26 || c == 0x28, ha = c >= 0x2F && c <= 0x3B && (c - 0x2F) % 3 == 0;
+  if ((a == 0x24 && (ka || ta || ha)) || (a == 0x21 && (ka || ta)) || (a == 0x0F && ka)) { w->pron[w->np - 1] = 0x23; if (ha) r[0] += 2; }
+}
+
 /* 辞書に無い語。仮名はそのまま、英字は 1 字ずつ */
 static void y_unknown(yomi_tok *w, const uint16_t *t, int n) {
   static const char *abc[] = {"エー", "ビー", "シー", "ディー", "イー", "エフ", "ジー", "エイチ", "アイ", "ジェー", "ケー", "エル", "エム", "エヌ", "オー", "ピー", "キュー", "アール", "エス", "ティー", "ユー", "ブイ", "ダブリュー", "エックス", "ワイ", "ゼット"};
@@ -35,6 +42,15 @@ static void y_unknown(yomi_tok *w, const uint16_t *t, int n) {
     for (i = k = 0; i < w->np; i++) { int c = w->pron[i]; if (y_small(c)) continue; if ((c == 0x5C || c == 0x53 || c == 0x23 || (c == 4 && i && y_open(w->pron[i - 1]))) && k < 32) heavy |= 1u << k; k++; }
     if (m > 3 && m < 32 && (heavy >> (m - 1) & 1) && !(heavy >> (m - 2) & 1) && !(heavy >> (a - 1) & 1)) a--;
     if (a > 1 && a < 32 && (heavy >> (a - 1) & 1)) a--;
+    {                                                 /* 4 拍で、終わりの 2 拍が軽い語は下がらない (プロペラ)。原語に無い母音で終わる語は、始めで下がる (ア'クセス、ミュ'ージカル) */
+      int z = w->pron[w->np - 1], u = z == 0x4B || z == 0x19 || z == 0x1A || z == 0x40 || z == 0x36 || z == 0x37 || z == 0x35 || z == 0x10;   /* ル ス ズ ム ブ プ フ グ */
+      if (m == 4 && !(heavy >> 2)) {
+        if (u) a = 1;
+        else if (heavy && z == 0x4A) a = 3;           /* ピッタ'リ */
+        else if (z != 0x28 && z != 3 && !(z == 0x29 && heavy)) a = 0;   /* ト、ティ、ワ'ールド は上の規則のまま */
+      } else if (m == 5 && heavy == 2 && (u || z == 0x28)) a = 1;
+      else if (m > 2 && z == 0x23) a = m - 1;         /* サク'ッ */
+    }
     w->acc = (uint8_t)a;
     w->rule = y_loan;                                  /* 前の名詞に続く時は、この語の下がり目を残す: 個人 + データ */
   }

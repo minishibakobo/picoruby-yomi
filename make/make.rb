@@ -32,7 +32,7 @@ File.foreach("#{b}/entries.tsv", chomp: true) do |l|
   ents << [s, t.to_i, k.to_i, c.to_i, pr, a.to_i, r.to_i, seg, NUDGE[i.to_i] || 0]
 end
 # 漢字の読みの一覧
-base = File.readlines("#{b}/kanji.tsv", chomp: true).map { _1.split("\t") }.to_h { |c, x, y, w| [c.to_i, [x, y, w.to_f]] }
+base = File.readlines("#{b}/kanji.tsv", chomp: true).map { _1.split("\t") }.to_h { |c, x, y, w, f, l, m| [c.to_i, [x, y, w.to_f, f, l, m.to_i]] }
 use = Hash.new { |h, k| h[k] = Hash.new(0) }
 ents.each { |e| e[7]&.each_with_index { |r, i| o = e[0][i].ord; use[o][r] += 1 if KJ[o] } }
 limit = (ENV["KANJI"] || 0.02).to_f
@@ -41,7 +41,7 @@ KID = all.each_with_index.to_h
 yomi = all.to_h do |c|
   x, y, = base[c]
   x = x[0, 5]; y = y[0, 5]
-  l = [x, y] + use[c].sort_by { |r, q| [-q, r] }.map(&:first)
+  l = [x, y] + use[c].sort_by { |r, q| [-q, r] }.map(&:first).first(11) + base[c][3, 2].compact
   [c, (l[0, 1] + l[1..].uniq.reject { |r| r == x && l[1] != x }).then { |z| z[1] == x ? z : z }.select { _1.size <= 5 }.first(15)]
 end
 OTHER = ents.flat_map { |e| e[0].codepoints.reject { |o| KJ[o] || (o >= 0x3041 && o <= 0x3096) || (o >= 0x30A1 && o <= 0x30FC && o != 0x30FB) } }.tally.sort_by { -_2 }.first(127).map(&:first).sort
@@ -63,7 +63,7 @@ rows = ents.filter_map do |s, t, k, c, pr, a, r, seg, nudge|
   acc = a.zero? ? 0 : (t == 1 || kata ? m - a + 1 : a)
   acc = 14 if t == 1 && a == m + 1
   acc = 0 if acc > 14 || acc.negative?
-  q = ((c + 2048) / STEP.to_f).round.+(nudge).clamp(0, 255)
+  q = ((c + 2048) / STEP.to_f).round.+(nudge).clamp(0, 63)
   seg = nil if seg && seg.size != s.size
   bad = seg.nil? && !pr.empty?
   rk = seg.nil? ? cs.map { [0] } : s.each_char.with_index.map do |x, i|
@@ -90,8 +90,11 @@ rows = ents.filter_map do |s, t, k, c, pr, a, r, seg, nudge|
 end
 rows.sort_by! { |cs, v| [cs, v[1 + cs.size * 2 + 1]] }
 pos = ->(f) { p = f & 15; p == 1 ? (f[4 + 14] == 1 || f[4 + 5] == 1 || f[4 + 6] == 1 ? 1 : 0) : 3 }
-kg = flags.map { pos[_1] } + [2] * ng
-txt = [kg.size, *kg, all.size, *all.flat_map { |c| y = yomi[c]; [y.size, *y.flat_map { |r| [r.size, *KN[r]] }] }, rows.size].join(" ") + "\n" + rows.map { _2.join(" ") + "\n" }.join
+# 下の 2 ビットは語の種類、上の 6 ビットは、その組でいちばん多い重さ
+usual = rows.group_by { |_, v| v[1 + v[0] * 2] }.transform_values { |x| x.map { |_, v| v[2 + v[0] * 2] }.tally.max_by { |q, m| [m, -q] }[0] }
+kg = (flags.map { pos[_1] } + [2] * ng).each_with_index.map { |x, i| x | (usual[i] || 0) << 2 }
+at = all.to_h { |c| [c, base[c][3, 2].map { |r| yomi[c].index(r) || 0 } << base[c][5]] }
+txt = [kg.size, *kg, all.size, *all.flat_map { |c| y = yomi[c]; [y.size, *y.flat_map { |r| [r.size, *KN[r]] }, *at[c]] }, rows.size].join(" ") + "\n" + rows.map { _2.join(" ") + "\n" }.join
 
 T = "#{b}/enc#{$$}"
 File.write("#{T}.txt", txt)
@@ -100,7 +103,7 @@ warn "直書きの読み #{irr} 語, 一覧に無い漢字の読み #{esc}"
 # 頭: "YOMI" 版 組 群 規則 ids[4] ほかの字の数、全体の大きさ
 fl = flags.uniq
 o = +"YOMI".b
-o << [3, nk, ng, nr, fl.size, OTHER.size, *ids, STEP / 64].pack("C12")
+o << [4, nk, ng, nr, fl.size, OTHER.size, *ids, STEP / 64].pack("C12")
 o << "\0" * 4   # 全体の大きさ。最後に入れる
 o << fl.pack("L<*") << flags.map { fl.index(_1) }.pack("C*") << kg.pack("C*")
 m8 = mat.map { ((_1) / 64.0).round.clamp(-127, 127) }

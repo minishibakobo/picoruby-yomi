@@ -11,11 +11,11 @@
 enum { YD_LEN = 16, YD_RD = 5 };
 enum { T_END, T_HIRA, T_KATA, T_KANJI, T_OTHER };
 
-/* 確からしさの表の並び。1 つ 1 バイト (漢字の木だけ 4 ビット) */
+/* 確からしさの表の並び。1 つ 4 ビット */
 enum {
-  C_SAME = 0, C_UP = C_SAME + 2, C_TYPE = C_UP + 8 * 5, C_TSORT = C_TYPE + 5 * 3 * 8, C_HIRA = C_TSORT + 8, C_KATA = C_HIRA + 3 * 128, C_OTHER = C_KATA + 2 * 128,
-  C_SORT = C_OTHER + 128, C_K = C_SORT + 4 * 16, C_COST = C_K + 6 * 256, C_IRR = C_COST + 5 * 256, C_LONG = C_IRR + 5, C_SAMER = C_LONG + 4, C_RANK = C_SAMER + 2,
-  C_ACC = C_RANK + 12 * 16, C_RULE = C_ACC + 5 * 7 * 16, C_KANA = C_RULE + 6 * 64, C_KN = C_KANA + 2 * 128, C_RN = C_KN + 32, C_RL = C_RN + 32, C_RK = C_RL + 2 * 8, C_N = C_RK + 2 * 128
+  C_SAME = 0, C_UP = C_SAME + 2, C_TYPE = C_UP + 8 * 5 * 5, C_TSORT = C_TYPE + 5 * 3 * 8, C_HIRA = C_TSORT + 8, C_KATA = C_HIRA + 3 * 128, C_OTHER = C_KATA + 2 * 128,
+  C_SORT = C_OTHER + 128, C_K = C_SORT + 12 * 16, C_COST = C_K + 9 * 256, C_IRR = C_COST + 40 * 64, C_LONG = C_IRR + 5, C_SAMER = C_LONG + 4, C_RANK = C_SAMER + 2,
+  C_ACC = C_RANK + 12 * 16, C_RULE = C_ACC + 5 * 7 * 16, C_KANA = C_RULE + 6 * 64, C_KN = C_KANA + 2 * 128, C_RN = C_KN + 32, C_RL = C_RN + 32, C_RK = C_RL + 2 * 8, C_RS = C_RK + 8 * 128, C_RP = C_RS + 1, C_RQ = C_RP + 2, C_RM = C_RQ + 2 * 16, C_N = C_RM + 2
 };
 enum { KANJI_BITS = 13 };
 
@@ -61,13 +61,14 @@ static inline int yd_get(yd_coder *c, int p) {
   while (c->range < 1u << 24) { c->range <<= 8; c->code = c->code << 8 | *c->p++; }
   return b;
 }
-static const uint8_t yd_p4[16] = {3, 9, 18, 30, 45, 62, 81, 101, 122, 144, 166, 187, 206, 223, 238, 250};
+/* 0 の出やすさ (256 分のいくつ) の 16 段。辞書に出てくる確からしさとの差が小さくなるように選んだ */
+static const uint8_t yd_p4[16] = {1, 5, 11, 22, 41, 60, 87, 114, 142, 167, 190, 213, 230, 243, 250, 255};
 static inline int yd_bit(yd_coder *c, int x, int b) {
 #ifdef YD_WRITE
   if (c->mode == 1) { c->cnt[x][b]++; return b; }
-  if (c->mode == 2) { yd_put(c, c->prob[x], b); return b; }
+  if (c->mode == 2) { yd_put(c, yd_p4[c->prob[x >> 1] >> (x & 1) * 4 & 15], b); return b; }
 #endif
-  (void)b; return yd_get(c, c->prob[x]);
+  (void)b; return yd_get(c, yd_p4[c->prob[x >> 1] >> (x & 1) * 4 & 15]);
 }
 static inline int yd_kbit(yd_coder *c, int x, int b) {
 #ifdef YD_WRITE
@@ -96,7 +97,7 @@ static int yd_tree_from(yd_coder *c, int base, int kanji, int n, int v, int more
 }
 
 static int yd_group(const yd_ent *e, const uint8_t *kg) {     /* 語の種類: 0 名詞、1 固有名詞、2 活用、3 その他、4 片仮名 */
-  return e->type[0] == T_KATA && e->type[e->n - 1] == T_KATA ? 4 : kg[e->k];
+  return e->type[0] == T_KATA && e->type[e->n - 1] == T_KATA ? 4 : kg[e->k] & 3;
 }
 
 /* 1 語。e には前の語が入っていて、次の語に変わる。書く時は w が次の語 */
@@ -112,7 +113,7 @@ static void yd_entry(yd_coder *c, yd_ent *e, const yd_ent *w, const uint8_t *kg,
     if (YD_MODE(c)) { while (wl < w->n && wl < L && w->type[wl] == e->type[wl] && w->c[wl] == e->c[wl]) wl++; }
     if (first) l = 0;
     else {
-      while (up < L && yd_bit(c, C_UP + (L > 4 ? 4 : L) * 8 + (up > 7 ? 7 : up), L - wl != up)) up++;
+      while (up < L && yd_bit(c, C_UP + e->type[L - 1 - up] * 40 + (L > 4 ? 4 : L) * 8 + (up > 7 ? 7 : up), L - wl != up)) up++;
       l = L - up;
     }
     ran = l;
@@ -124,19 +125,22 @@ static void yd_entry(yd_coder *c, yd_ent *e, const yd_ent *w, const uint8_t *kg,
       if (t == T_END) break;
       if (t != prev) pc = -1;
       { int v = YD_MODE(c) && i < w->n ? w->c[i] : 0;
-        if (t == T_HIRA) v = yd_tree_from(c, C_HIRA + (pt == T_KANJI ? 2 : i > 0) * 128, 0, 7, v, pc, C_SORT + 16);
-        else if (t == T_KATA) v = yd_tree_from(c, C_KATA + (i > 0) * 128, 0, 7, v, pc, C_SORT + 32);
-        else if (t == T_KANJI) v = yd_tree_from(c, 0, 1, KANJI_BITS, v, pc, C_SORT);
-        else v = yd_tree_from(c, C_OTHER, 0, 7, v, pc, C_SORT + 48);
+        if (t == T_HIRA) v = yd_tree_from(c, C_HIRA + (pt == T_KANJI ? 2 : i > 0) * 128, 0, 7, v, pc, C_SORT + 16 + 64 * (i > 1 ? 2 : i));
+        else if (t == T_KATA) v = yd_tree_from(c, C_KATA + (i > 0) * 128, 0, 7, v, pc, C_SORT + 32 + 64 * (i > 1 ? 2 : i));
+        else if (t == T_KANJI) v = yd_tree_from(c, 0, 1, KANJI_BITS, v, pc, C_SORT + 64 * (i > 1 ? 2 : i));
+        else v = yd_tree_from(c, C_OTHER, 0, 7, v, pc, C_SORT + 48 + 64 * (i > 1 ? 2 : i));
         e->type[i] = (uint8_t)t; e->c[i] = (uint16_t)v; }
     }
     e->n = (uint8_t)i;
   }
   e->same = (uint8_t)same;
-  { int lt = e->type[e->n - 1], x = same ? 5 : lt == T_KANJI ? (e->n > 1) : lt == T_HIRA ? 2 + (e->type[0] == T_KANJI) : 4;
+  /* 品詞の組は、終わりの字で 8 通りに分ける。並びは、平仮名の番号、漢字 (1 字、2 字、3 字から)、片仮名 (だけ、ほか)、ほかの字。分け方は辞書の語から決めた */
+  { static const char by[] = "0050000010444364411646471051145457605511554551554461544311324443515057600502100416500002360707";
+    int lt = e->type[e->n - 1], x = same ? 8 : by[lt == T_HIRA ? e->c[e->n - 1] : lt == T_KANJI ? 86 + (e->n > 3 ? 3 : e->n) : lt == T_KATA ? 91 + (e->type[0] != T_KATA) : 93] - '0';
     o->k = (uint8_t)yd_tree(c, C_K + x * 256, 8, W(k)); }
   g = yd_group(e, kg);
-  o->cost = (uint8_t)yd_tree(c, C_COST + g * 256, 8, W(cost));
+  /* 重さは、組ごとのいつもの重さ (kg の上の 6 ビット) との差で書く */
+  o->cost = (uint8_t)((yd_tree(c, C_COST + (g * 8 + (e->type[0] == T_KANJI) * 4 + (e->n > 3 ? 3 : e->n - 1)) * 64, 6, (W(cost) - (kg[e->k] >> 2)) & 63) + (kg[e->k] >> 2)) & 63);
   o->irr = (uint8_t)yd_bit(c, C_IRR + g, W(irr));
   if (o->irr) {
     o->np = (uint8_t)yd_tree(c, C_KN, 5, W(np));
@@ -162,13 +166,33 @@ static void yd_entry(yd_coder *c, yd_ent *e, const yd_ent *w, const uint8_t *kg,
 }
 
 /* 漢字 1 字の読みの一覧: 数、(熟語での読み、1 字での読み、ほか) */
-typedef struct { uint8_t n; uint8_t r[15][1 + YD_RD]; } yd_kan;
+typedef struct { uint8_t n, at[2], mate[2]; uint8_t r[15][1 + YD_RD]; } yd_kan;
+/* 2 字の熟語での読み。at: 始めの字の時と終わりの字の時の読みの番号。mate: 始めの字の時に次の字を、終わりの字の時に前の字を、1 字での読みにするか (巻 は、黄巻 の 黄 をキにする) */
+/* 前の仮名の種類: 1 小さい字、2 ア段 3 イ段 4 ウ段 5 エ段 6 オ段、7 ン ー ッ */
+static int yd_vowel(int c) {
+  if (c == 0x43 || c == 0x45 || c == 0x47) return 1;
+  if (c == 0x53 || c == 0x5C || c == 0x23) return 7;
+  if (c >= 0x49 && c <= 0x4D) return 2 + c - 0x49;                        /* ラ */
+  if (c >= 0x3E && c <= 0x42) return 2 + c - 0x3E;                        /* マ */
+  if (c >= 0x2F && c <= 0x3D) return 2 + (c - 0x2F) / 3;                  /* ハ */
+  if (c >= 0x2A && c <= 0x2E) return 2 + c - 0x2A;                        /* ナ */
+  if (c >= 0x0B && c <= 0x22) return 2 + (c - 0x0B) / 2 % 5;              /* カ サ タ チ */
+  if (c >= 0x24 && c <= 0x29) return 4 + (c - 0x24) / 2;                  /* ツ テ ト */
+  if (c < 0x0B) return 2 + (c - 1) / 2;
+  return c == 0x4F || c == 0x44 ? 2 : c == 0x46 ? 4 : 6;                  /* ヤ ワ ユ ヨ */
+}
 static void yd_kanji(yd_coder *c, yd_kan *k, const yd_kan *w) {
   int i, j;
   k->n = (uint8_t)yd_tree(c, C_RN, 4, YD_MODE(c) ? w->n : 0);
   for (i = 0; i < k->n; i++) {
+    if (i == 1 && yd_bit(c, C_RS, YD_MODE(c) ? !memcmp(w->r[0], w->r[1], 1 + (size_t)w->r[0][0]) : 0)) { memcpy(k->r[1], k->r[0], sizeof k->r[0]); continue; }
     k->r[i][0] = (uint8_t)yd_tree(c, C_RL + 8, 3, YD_MODE(c) ? w->r[i][0] : 0);
-    for (j = 1; j <= k->r[i][0]; j++) k->r[i][j] = (uint8_t)yd_tree(c, C_RK + (j > 1) * 128, 7, YD_MODE(c) ? w->r[i][j] : 0);
+    for (j = 1; j <= k->r[i][0]; j++) k->r[i][j] = (uint8_t)yd_tree(c, C_RK + (j > 1 ? yd_vowel(k->r[i][j - 1]) : 0) * 128, 7, YD_MODE(c) ? w->r[i][j] : 0);
+  }
+  for (i = 0; i < 2; i++) {
+    int v = YD_MODE(c) ? w->at[i] : 0;
+    k->at[i] = k->n > 1 && yd_bit(c, C_RP + i, v > 0) ? (uint8_t)yd_tree(c, C_RQ + i * 16, 4, v) : 0;
+    k->mate[i] = (uint8_t)yd_bit(c, C_RM + i, YD_MODE(c) ? w->mate[i] : 0);
   }
 }
 #endif

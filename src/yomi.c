@@ -15,7 +15,7 @@ static uint32_t y_u32(const uint8_t *p, uint32_t i) { return y_u16(p, i * 2) | y
 
 int yomi_open(yomi_dic *d, const void *dic, uint32_t size) {
   const uint8_t *p = (const uint8_t *)dic, *b = p; uint32_t i, zk;
-  if (size < 64 || memcmp(p, "YOMI", 4) || p[4] != 3) return -1;
+  if (size < 64 || memcmp(p, "YOMI", 4) || p[4] != 4) return -1;
   if (size < y_u32(p, 4)) return -2;   /* 途中までしか無い */
   for (i = 0; i < 11; i++) d->n[i] = p[5 + i];
   p += 20;
@@ -25,7 +25,7 @@ int yomi_open(yomi_dic *d, const void *dic, uint32_t size) {
   d->p[D_BITS] = p; p += (0xA000 - 0x4E00) / 8; d->p[D_RANK] = p; p += (0xA000 - 0x4E00) / 256 * 2;
   p += (4 - (p - b) % 4) % 4;
   d->n[N_KAN] = y_u32(p, 0); d->n[N_ENT] = y_u32(p, 1); d->n[N_BLK] = y_u32(p, 2); zk = y_u32(p, 3); if (y_u32(p, 5) != C_N) return -1; p += 24;
-  d->p[D_PROB] = p; p += C_N; d->p[D_KPROB] = p; p += 1 << (KANJI_BITS - 1); d->p[D_KOFF] = p; p += (d->n[N_KAN] + 15) / 16 * 2;
+  d->p[D_PROB] = p; p += (C_N + 1) / 2; d->p[D_KPROB] = p; p += 1 << (KANJI_BITS - 1); d->p[D_KOFF] = p; p += (d->n[N_KAN] + 15) / 16 * 2;
   d->p[D_BKEY] = p; p += 2 * d->n[N_BLK]; d->p[D_BCNT] = p; p += 2 * d->n[N_BLK]; d->p[D_BOFF] = p; p += 4 * d->n[N_BLK]; d->p[D_KAN] = p; p += zk; d->p[D_WORD] = p;
   return p > b + size ? -2 : 0;
 }
@@ -116,7 +116,14 @@ static void y_fill(y_state *w, const y_node *q, yomi_tok *t, const uint16_t *cd)
   if (q->blk == S_NUM) return;
   if (q->blk == S_UNK) { y_unknown(t, w->t + q->start, n); return; }
   if (q->blk == S_KAN) {
-    for (i = 0; i < n; i++) { const uint8_t *r; y_reading(d, cd[q->start + i] & 0x1FFF, &k); r = k.r[n == 1 && k.n > 1]; y_append(t, r + 1, r[0]); }
+    yd_kan k2; uint8_t *r, *r2 = 0;
+    y_reading(d, cd[q->start] & 0x1FFF, &k); r = k.r[n == 1 ? k.n > 1 : k.at[0]];
+    if (n == 2) {
+      y_reading(d, cd[q->start + 1] & 0x1FFF, &k2); r2 = k2.r[k.mate[0] ? k2.n > 1 : k2.at[1]];
+      if (k2.mate[1]) r = k.r[k.n > 1];
+    }
+    y_append(t, r + 1, r[0]);
+    if (n == 2) y_join(t, r2 + 1), y_append(t, r2 + 1, r2[0]);
     t->mora = (uint8_t)y_morae(t->pron, t->np); t->acc = t->mora <= 2; t->f |= F_KAN;
     if (n == 2 && OPT(6)) t->rule = y_pair;
     return;

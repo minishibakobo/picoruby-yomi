@@ -23,7 +23,7 @@ REPOS = {
 }.freeze
 # UniDic 2.1.2 が入っている配布物。中の辞書のファイルだけを読む (何も入れない)
 UNIDIC = ["https://files.pythonhosted.org/packages/55/2b/8cf7514cb57d028abcef625afa847d60ff1ffbf0049c36b78faa7c35046f/unidic-lite-1.0.8.tar.gz", "db9d4572d9fdd4d00a97949d4b0741ec480ee05a7e7e2e32f547500dae27b245"].freeze
-SMALL = 40_050   # 小さい辞書の語の数。170 KB に収まるだけ入れる
+SMALL = 42_850   # 小さい辞書の語の数。170 KB に収まるだけ入れる
 directory B
 
 def out(to, *cmd, from: File::NULL) = system(*cmd, in: from, out: to, err: File::NULL) || abort("失敗: #{cmd.join(" ")}")
@@ -74,6 +74,7 @@ desc "ブラウザ用の yomi.wasm を作り直す"
 task :wasm do
   sh(*%w[clang --target=wasm32-unknown-unknown -Oz -mbulk-memory -nostdlib -Iexamples/browser/libc -fvisibility=hidden
          -Wl,--no-entry -Wl,--export-dynamic -Wl,--strip-all -o examples/browser/yomi.wasm examples/browser/wasm.c])
+  chmod 0o644, "examples/browser/yomi.wasm"   # wasm-ld は実行権限を付ける
 end
 
 # ---- 辞書を作る ----

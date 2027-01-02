@@ -2,16 +2,17 @@
 # 縮めた辞書を確かめる言葉の一覧を作る。使い方: ruby tests.rb 作業フォルダ mozcの辞書のフォルダ
 #   tests.tsv: 見込みの対数 読ませる文 縮めない辞書の答え その時に選ばれた語の番号... 辞書の語ならその番号
 #   辞書の語と、辞書には無いが Mozc に有る続いた言葉 (文字化け、市民病院)。縮めない辞書で正しく読める物だけ
-#   辞書の名詞は、前後の語を変えて 2 度読ませ、見込みを半分ずつにする。「小麦」は「この小麦を」では正しくても、「、小麦の」でショームギになることがある
+#   辞書の名詞は、前後の語を変えて 2 度か 3 度読ませ、見込みを等分する。「小麦」は「この小麦を」では正しくても、「、小麦の」でショームギになることがある
 require "open3"
 b, mozc = ARGV
 LOW = [-1.0, -2.5].freeze     # これより見込みの低い語、続いた言葉は調べない
-HALF = Math.log(0.5)
+PART = [Math.log(0.5), Math.log(1 / 3.0)].freeze
 ends, gid = {}, {}
 File.foreach("#{b}/forms.tsv", chomp: true) { |l| g, cf, _, e, ep = l.split("\t"); gid[g] ||= gid.size; ends[gid[g]] = [e, ep] if cf == "基本形" }
 sc = File.readlines("#{b}/score.tsv").to_h { a = _1.split("\t"); [a[0].to_i, a[1].to_f] }
 # Mozc の重さと見込みの関係を、ふつうの名詞とサ変の名詞で調べておく
 kind = File.readlines("#{b}/c128.tsv").to_h { _1.split("\t").first(2).map(&:to_i) }.values_at(1345, 1343)
+place = File.foreach("#{b}/c128.tsv").to_h { _1.split("\t").first(2).map(&:to_i) }.values_at(*File.foreach("#{b}/ids.tsv").filter_map { _1.to_i if _1.include?("固有名詞,地域") })
 near = kind.to_h { [_1, Hash.new { |h, k| h[k] = [] }] }
 rows, have = [], {}
 File.foreach("#{b}/entries.tsv", chomp: true) do |l|
@@ -24,7 +25,12 @@ File.foreach("#{b}/entries.tsv", chomp: true) do |l|
   near[k][f.to_i / 250] << sc[i] if t == "0" && near[k]
   next if sc[i] < LOW[0] || s.size < 2
   if t == "1" then rows << [sc[i], s + e[0], pr + e[1], i]
-  else rows << [sc[i] + HALF, "この#{s}を", pr, i] << [sc[i] + HALF, "、#{s}の", pr, i] end
+  else
+    # 漢字で終わる語は、後ろに漢字が続く時も確かめる。「渋谷」は 1 字ずつの読みで正しくても、渋 + 谷区 に切れることがある
+    use = ["この#{s}を", "、#{s}の"]
+    use << "この#{s}#{place.include?(k) ? "区" : "店"}を" if s.match?(/\p{Han}\z/)
+    use.each { rows << [sc[i] + PART[use.size - 2], _1, pr, i] }
+  end
 end
 words = rows.size
 mid = near.transform_values { |h| h.transform_values { |v| v.sort[v.size / 2] } }
